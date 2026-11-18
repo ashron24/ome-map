@@ -6,7 +6,8 @@
  * to the deploy build)
  *
  * Keeps in-person canvassing, event and NYC 101 sessions, and drops text banks
- * (any session titled with "text") and virtual sessions. Only public fields are
+ * (any session titled with "text"), test sessions ("test" as a word in the
+ * session or event title) and virtual sessions. Only public fields are
  * kept: staff names, RSVP counts, reminder templates, internal ids and the
  * RSVP dashboard link stay out. Sessions without coordinates get them from
  * another session at the same address, from INTERSECTIONS below, or from NYC
@@ -70,6 +71,13 @@ function timeRange(start: Date | null, end: Date | null): string {
   return a.slice(-2) === b.slice(-2) ? `${a.slice(0, -3)} – ${b}` : `${a} – ${b}`;
 }
 
+/** SESSION_DATE as "2026-11-18" (older exports) or "11/18/2026" (newer) → "2026-11-18"; "" if unrecognized */
+function isoDate(s: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : "";
+}
+
 /** "2026-11-18" → "Wed, Nov 18, 2026" */
 function displayDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -99,6 +107,8 @@ async function main() {
   const rows = all.filter((r) =>
     TYPES[clean(r["EVENT_TYPE"]).toLowerCase().replace(/\s+/g, "")] &&
     !clean(r["SESSION_TITLE"]).toLowerCase().includes("text") &&
+    // Test sessions: "test" as a whole word, so "Protest" or "Contest" stay
+    !/\btest\b/i.test(`${clean(r["SESSION_TITLE"])} ${clean(r["EVENT_TITLE"])}`) &&
     clean(r["ST_EVENT_TYPE"]).toLowerCase() !== "virtual",
   );
 
@@ -136,7 +146,7 @@ async function main() {
       continue;
     }
     const kind = TYPES[clean(r["EVENT_TYPE"]).toLowerCase().replace(/\s+/g, "")];
-    const date = clean(r["SESSION_DATE"]);
+    const date = isoDate(clean(r["SESSION_DATE"]));
     features.push({
       type: "Feature" as const,
       properties: {
