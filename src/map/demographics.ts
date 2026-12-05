@@ -92,6 +92,14 @@ export const METRICS: DemographicMetric[] = [
     colors: PCT_COLORS,
   },
   {
+    id: "pct_lep",
+    label: "% Limited English Proficiency",
+    prop: "pct_lep",
+    type: "percent",
+    breaks: PCT_BREAKS,
+    colors: PCT_COLORS,
+  },
+  {
     id: "median_hh_income",
     label: "Median HH Income",
     prop: "median_hh_income",

@@ -32,6 +32,10 @@ const ACS_VARS = {
   B05002_013E: "foreign_born",       // Foreign born
   B05001_006E: "non_citizen",        // Not a US citizen
   B19013_001E: "median_hh_income",   // Median household income (past 12 months)
+  // Limited English proficiency (B06007 — language spoken at home by ability to speak English, pop 5+)
+  B06007_001E: "pop_5plus",          // Population 5 years and over
+  B06007_005E: "lep_spanish",        // Speak Spanish, speak English less than "very well"
+  B06007_008E: "lep_other",          // Speak other languages, speak English less than "very well"
   // Hispanic subgroups (B03001 — Hispanic or Latino by Specific Origin)
   B03001_004E: "cnt_mexican",
   B03001_005E: "cnt_puerto_rican",
@@ -218,6 +222,9 @@ async function main() {
     f.properties.pct_asian = pctOrNull(d.asian_alone ?? null, totalpop);
     f.properties.pct_foreign_born = pctOrNull(d.foreign_born ?? null, totalpop);
     f.properties.pct_non_citizen = pctOrNull(d.non_citizen ?? null, totalpop);
+    const lep =
+      d.lep_spanish != null && d.lep_other != null ? d.lep_spanish + d.lep_other : null;
+    f.properties.pct_lep = pctOrNull(lep, d.pop_5plus ?? null);
 
     // ethnicity counts
     for (const prop of ETHNICITY_PROPS) {
