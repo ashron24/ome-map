@@ -12,6 +12,7 @@
     "data:pois": "tsx scripts/fetch_pois.ts",
     "data:heatmaps": "tsx scripts/fetch_heatmaps.ts",
     "data:census": "tsx scripts/fetch_census.ts",
+    "data:census-bg": "tsx scripts/fetch_census_blockgroups.ts",
     "data:dycd": "tsx scripts/fetch_dycd.ts",
     "data:sbs": "tsx scripts/fetch_sbs.ts",
     "data:cbos": "tsx scripts/fetch_cbos.ts",
@@ -23,8 +24,8 @@
     "data:outreach": "tsx scripts/convert_outreach_events.ts",
     "data:nhac": "tsx scripts/convert_nhac.ts",
     "data:ome-events": "tsx scripts/convert_ome_events.ts",
-    "data:all": "npm run data:boundaries && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials",
-    "data:all:direct": "npm run data:boundaries:direct && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials"
+    "data:all": "npm run data:boundaries && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials",
+    "data:all:direct": "npm run data:boundaries:direct && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials"
   },
   "dependencies": {
     "lineclip": "^2.0.0",

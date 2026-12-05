@@ -130,7 +130,7 @@ async function restoreOverlays() {
   if (state.metric) {
     const m = METRICS.find((x) => x.id === state.metric);
     if (m) {
-      await ensureDemographicsSource(map);
+      await ensureDemographicsSource(map, m);
       setDemographicMetric(map, m);
     }
   }
@@ -208,7 +208,7 @@ async function applyInitialLayers() {
     const m = METRICS.find((x) => x.id === initialState.metric);
     if (m) {
       state.metric = m.id;
-      await ensureDemographicsSource(map);
+      await ensureDemographicsSource(map, m);
       setDemographicMetric(map, m);
     }
   }

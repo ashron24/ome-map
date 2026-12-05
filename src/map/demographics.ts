@@ -9,12 +9,30 @@ export type DemographicMetric = {
   type: "percent" | "currency";
   breaks: number[];
   colors: string[];
+  /** Geography the metric is mapped on; defaults to census tracts. */
+  geo?: Geo;
 };
 
-const SOURCE_ID = "demographics";
-const FILL_LAYER_ID = "demographics-fill";
-const OUTLINE_LAYER_ID = "demographics-outline";
-const DATA_URL = dataUrl("data/census/tracts.geojson");
+type Geo = "tract" | "blockgroup";
+
+type GeoLayers = { source: string; fill: string; outline: string; url: string };
+
+const GEO_LAYERS: Record<Geo, GeoLayers> = {
+  tract: {
+    source: "demographics",
+    fill: "demographics-fill",
+    outline: "demographics-outline",
+    url: dataUrl("data/census/tracts.geojson"),
+  },
+  blockgroup: {
+    source: "demographics-bg",
+    fill: "demographics-bg-fill",
+    outline: "demographics-bg-outline",
+    url: dataUrl("data/census/blockgroups.geojson"),
+  },
+};
+
+const geoOf = (m: DemographicMetric): Geo => m.geo ?? "tract";
 
 // 7-class YlOrRd for percentage choropleths (matches old map)
 const PCT_BREAKS = [10, 20, 35, 50, 65, 80, 90];
@@ -101,30 +119,44 @@ export const METRICS: DemographicMetric[] = [
   },
   {
     id: "median_hh_income",
-    label: "Median HH Income",
+    label: "Median HH Income (Tract)",
     prop: "median_hh_income",
     type: "currency",
     breaks: INCOME_BREAKS,
     colors: INCOME_COLORS,
+  },
+  {
+    id: "median_hh_income_bg",
+    label: "Median HH Income (Block Group)",
+    prop: "median_hh_income",
+    type: "currency",
+    breaks: INCOME_BREAKS,
+    colors: INCOME_COLORS,
+    geo: "blockgroup",
   },
 ];
 
 let popup: Popup | null = null;
 let currentMetric: DemographicMetric | null = null;
 
-export async function ensureDemographicsSource(map: MlMap): Promise<void> {
-  if (map.getSource(SOURCE_ID)) return;
+/** Adds the source and layers the metric's geography needs (tracts or block groups). */
+export async function ensureDemographicsSource(
+  map: MlMap,
+  metric: DemographicMetric,
+): Promise<void> {
+  const g = GEO_LAYERS[geoOf(metric)];
+  if (map.getSource(g.source)) return;
 
-  map.addSource(SOURCE_ID, {
+  map.addSource(g.source, {
     type: "geojson",
-    data: DATA_URL,
+    data: g.url,
     generateId: true,
   });
 
   map.addLayer({
-    id: FILL_LAYER_ID,
+    id: g.fill,
     type: "fill",
-    source: SOURCE_ID,
+    source: g.source,
     paint: {
       "fill-color": "rgba(0,0,0,0)",
       "fill-opacity": 0.75,
@@ -133,9 +165,9 @@ export async function ensureDemographicsSource(map: MlMap): Promise<void> {
   });
 
   map.addLayer({
-    id: OUTLINE_LAYER_ID,
+    id: g.outline,
     type: "line",
-    source: SOURCE_ID,
+    source: g.source,
     paint: {
       "line-color": "#ffffff",
       "line-width": 0.3,
@@ -144,7 +176,7 @@ export async function ensureDemographicsSource(map: MlMap): Promise<void> {
     layout: { visibility: "none" },
   });
 
-  wireDemographicsPopup(map);
+  wireDemographicsPopup(map, g.fill);
 }
 
 export function setDemographicMetric(
@@ -152,61 +184,70 @@ export function setDemographicMetric(
   metric: DemographicMetric | null,
 ): void {
   currentMetric = metric;
-  if (!map.getLayer(FILL_LAYER_ID)) return;
+  const active = metric ? geoOf(metric) : null;
 
-  if (!metric) {
-    map.setLayoutProperty(FILL_LAYER_ID, "visibility", "none");
-    map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", "none");
-    return;
+  for (const [geo, g] of Object.entries(GEO_LAYERS) as [Geo, GeoLayers][]) {
+    if (!map.getLayer(g.fill)) continue;
+    const visibility = geo === active ? "visible" : "none";
+    map.setLayoutProperty(g.fill, "visibility", visibility);
+    map.setLayoutProperty(g.outline, "visibility", visibility);
+    if (metric && geo === active) {
+      map.setPaintProperty(g.fill, "fill-color", buildStepExpression(metric));
+    }
   }
-
-  map.setLayoutProperty(FILL_LAYER_ID, "visibility", "visible");
-  map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", "visible");
-
-  const colorExpr = buildStepExpression(metric);
-  map.setPaintProperty(FILL_LAYER_ID, "fill-color", colorExpr);
 }
 
 function buildStepExpression(metric: DemographicMetric): ExpressionSpecification {
   // step([prop value], colors[0], breaks[0], colors[1], breaks[1], colors[2], ...)
-  const expr: unknown[] = [
-    "step",
-    ["coalesce", ["to-number", ["get", metric.prop]], -1],
-    metric.colors[0],
-  ];
+  const step: unknown[] = ["step", ["to-number", ["get", metric.prop]], metric.colors[0]];
   for (let i = 0; i < metric.breaks.length; i++) {
-    expr.push(metric.breaks[i], metric.colors[i + 1]);
+    step.push(metric.breaks[i], metric.colors[i + 1]);
   }
-  return expr as ExpressionSpecification;
+  // Areas with no estimate (suppressed, or nobody lives there) stay clear instead of
+  // landing in the lowest class.
+  return [
+    "case",
+    ["==", ["typeof", ["get", metric.prop]], "number"],
+    step,
+    "rgba(0,0,0,0)",
+  ] as unknown as ExpressionSpecification;
 }
 
-function wireDemographicsPopup(map: MlMap): void {
-  map.on("mouseenter", FILL_LAYER_ID, () => {
+function wireDemographicsPopup(map: MlMap, fillLayerId: string): void {
+  map.on("mouseenter", fillLayerId, () => {
     map.getCanvas().style.cursor = "pointer";
   });
-  map.on("mouseleave", FILL_LAYER_ID, () => {
+  map.on("mouseleave", fillLayerId, () => {
     map.getCanvas().style.cursor = "";
   });
-  map.on("click", FILL_LAYER_ID, (e) => {
+  map.on("click", fillLayerId, (e) => {
     if (!e.features?.length || !currentMetric) return;
     const f = e.features[0] as MapGeoJSONFeature;
     const props = (f.properties ?? {}) as Record<string, unknown>;
+    const geo = geoOf(currentMetric);
 
-    const ctlabel = props.ctlabel ?? props.ct2020 ?? "(unknown tract)";
-    const ntaname = props.ntaname ?? "";
     const totalpop = props.totalpop;
 
     const rows: string[] = [];
-    rows.push(
-      `<dt>Tract</dt><dd>${escapeHtml(String(ctlabel))}${ntaname ? ` &mdash; ${escapeHtml(String(ntaname))}` : ""}</dd>`,
-    );
+    if (geo === "blockgroup") {
+      rows.push(
+        `<dt>Block Group</dt><dd>${escapeHtml(String(props.blockgroup ?? ""))}, Tract ${escapeHtml(String(props.tract ?? ""))}${props.borough ? ` &mdash; ${escapeHtml(String(props.borough))}` : ""}</dd>`,
+      );
+    } else {
+      const ctlabel = props.ctlabel ?? props.ct2020 ?? "(unknown tract)";
+      const ntaname = props.ntaname ?? "";
+      rows.push(
+        `<dt>Tract</dt><dd>${escapeHtml(String(ctlabel))}${ntaname ? ` &mdash; ${escapeHtml(String(ntaname))}` : ""}</dd>`,
+      );
+    }
     if (totalpop !== null && totalpop !== undefined) {
       rows.push(
         `<dt>Population</dt><dd>${Number(totalpop).toLocaleString("en-US")}</dd>`,
       );
     }
-    // Show all metric values on click — context helps interpretation
+    // Show all of this geography's metric values on click — context helps interpretation
     for (const m of METRICS) {
+      if (geoOf(m) !== geo) continue;
       const v = props[m.prop];
       if (v === null || v === undefined) continue;
       const fmt = m.type === "currency"

@@ -716,7 +716,7 @@ function buildMetricRow(
 
   input.addEventListener("change", async () => {
     if (!input.checked) return;
-    await ensureDemographicsSource(map);
+    await ensureDemographicsSource(map, metric);
     setDemographicMetric(map, metric);
     renderLegend(metric);
     notifyMetric(metric.id);
