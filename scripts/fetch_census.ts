@@ -46,6 +46,11 @@ const ACS_VARS = {
   B11004_012E: "hh_u6_m_mixed",      // Male householder: under 6 and 6 to 17
   B11004_017E: "hh_u6_f_only",       // Female householder: under 6 only
   B11004_018E: "hh_u6_f_mixed",      // Female householder: under 6 and 6 to 17
+  // Commute by bus (B08301 — means of transportation to work, workers 16+; the mode used for
+  // the longest distance, so bus-to-subway riders count as subway)
+  B08301_001E: "workers",            // Workers 16 years and over
+  B08301_011E: "commute_bus",        // Public transportation: bus
+  B08301_021E: "work_from_home",     // Worked from home
   // Hispanic subgroups (B03001 — Hispanic or Latino by Specific Origin)
   B03001_004E: "cnt_mexican",
   B03001_005E: "cnt_puerto_rican",
@@ -238,6 +243,10 @@ async function main() {
     const u6Cells = [d.hh_u6_mc_only, d.hh_u6_mc_mixed, d.hh_u6_m_only, d.hh_u6_m_mixed, d.hh_u6_f_only, d.hh_u6_f_mixed];
     const hhUnder6 = u6Cells.every((v) => v != null) ? u6Cells.reduce((a, b) => a! + b!, 0)! : null;
     f.properties.pct_hh_children_u6 = pctOrNull(hhUnder6, d.households ?? null);
+    // Share of commuters: people who work from home don't commute, so they're left out
+    const commuters =
+      d.workers != null && d.work_from_home != null ? d.workers - d.work_from_home : null;
+    f.properties.pct_commute_bus = pctOrNull(d.commute_bus ?? null, commuters);
 
     // ethnicity counts
     for (const prop of ETHNICITY_PROPS) {

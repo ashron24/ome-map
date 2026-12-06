@@ -47,10 +47,10 @@ const PCT_COLORS = [
   "#B10026",
 ];
 
-// Households with young children run far lower than the other percentages (NYC is roughly
-// one household in eight), so they get their own breaks on the same YlOrRd ramp
+// Households with young children and bus commuting run far lower than the other percentages,
+// so they get their own breaks on a YlOrRd ramp whose lowest class is still colored
 const CHILDREN_BREAKS = [4, 7, 10, 13, 16, 20, 25];
-const CHILDREN_COLORS = [
+const LOW_PCT_COLORS = [
   "#FFFFCC",
   "#FFEDA0",
   "#FED976",
@@ -60,6 +60,9 @@ const CHILDREN_COLORS = [
   "#E31A1C",
   "#B10026",
 ];
+
+// Bus commuting: about one NYC commuter in ten, a few tracts much higher
+const BUS_BREAKS = [3, 6, 10, 15, 20, 30, 40];
 
 // 7-class diverging for income (low=red, mid=neutral, high=green)
 const INCOME_BREAKS = [30000, 45000, 60000, 80000, 100000, 125000, 175000];
@@ -137,7 +140,15 @@ export const METRICS: DemographicMetric[] = [
     prop: "pct_hh_children_u6",
     type: "percent",
     breaks: CHILDREN_BREAKS,
-    colors: CHILDREN_COLORS,
+    colors: LOW_PCT_COLORS,
+  },
+  {
+    id: "pct_commute_bus",
+    label: "% Commuters Who Take the Bus",
+    prop: "pct_commute_bus",
+    type: "percent",
+    breaks: BUS_BREAKS,
+    colors: LOW_PCT_COLORS,
   },
   {
     id: "median_hh_income",
