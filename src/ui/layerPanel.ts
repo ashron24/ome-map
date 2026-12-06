@@ -107,15 +107,19 @@ export function mountLayerPanel(root: HTMLElement, deps: PanelDeps): void {
     }),
   );
 
+  const eventsBody = buildPOIList(
+    POIS.filter((p) => p.group === "events"),
+    deps.map,
+    activePOIs,
+  );
+  eventsBody.appendChild(
+    buildPOISubgroup("OME Canvass Results", POIS.filter((p) => p.group === "canvass"), deps.map, activePOIs),
+  );
   content.appendChild(
     buildGroup({
       title: "Public Events & Outreach",
       collapsed: true,
-      body: buildPOIList(
-        POIS.filter((p) => p.group === "events"),
-        deps.map,
-        activePOIs,
-      ),
+      body: eventsBody,
     }),
   );
 
@@ -299,6 +303,61 @@ function buildPOIList(
   return list;
 }
 
+/**
+ * A nested set of layers with one toggle for the whole set: checking it turns
+ * every layer on, unchecking turns them all off. Each layer keeps its own toggle;
+ * the set's toggle shows checked when all are on and a dash when only some are.
+ */
+function buildPOISubgroup(
+  title: string,
+  defs: POIDef[],
+  map: MlMap,
+  active: Set<string>,
+): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "layer-subgroup";
+
+  const row = document.createElement("label");
+  row.className = "layer-row";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  const label = document.createElement("span");
+  label.className = "layer-label";
+  label.textContent = title;
+  row.appendChild(input);
+  row.appendChild(label);
+
+  const children = document.createElement("div");
+  children.className = "layer-subgroup-items";
+  for (const d of defs) children.appendChild(buildPOIRow(d, map, active));
+
+  // One checkbox per layer row (legends have none)
+  const childInputs = () => [...children.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+  const sync = () => {
+    const on = childInputs().filter((el) => el.checked).length;
+    input.checked = on > 0 && on === defs.length;
+    input.indeterminate = on > 0 && on < defs.length;
+  };
+  sync();
+
+  // Turn every layer on or off through its own toggle, so its legend and the link follow
+  input.addEventListener("change", () => {
+    for (const el of childInputs()) {
+      if (el.checked === input.checked) continue;
+      el.checked = input.checked;
+      el.dispatchEvent(new Event("change"));
+    }
+    sync();
+  });
+  children.addEventListener("change", (e) => {
+    if (e.target !== input) sync();
+  });
+
+  wrapper.appendChild(row);
+  wrapper.appendChild(children);
+  return wrapper;
+}
+
 function buildPOIRow(
   def: POIDef,
   map: MlMap,
@@ -460,7 +519,7 @@ function buildSubwaysRow(
 }
 
 /** Category legend; with `iconUrl`, each entry shows the icon in its category color. */
-function buildPOILegend(items: { label: string; color: string; icon?: string }[], iconUrl?: string): HTMLElement {
+function buildPOILegend(items: { label: string; color: string; icon?: string; size?: number }[], iconUrl?: string): HTMLElement {
   const container = document.createElement("div");
   container.className = "poi-legend";
   for (const item of items) {
@@ -473,6 +532,17 @@ function buildPOILegend(items: { label: string; color: string; icon?: string }[]
       img.alt = "";
       img.className = "swatch icon";
       dot = img;
+    } else if (item.size) {
+      // Graduated symbol key: the circle at its map size, centered in a column as wide as the largest
+      const box = document.createElement("span");
+      box.className = "swatch-size-box";
+      box.style.width = `${Math.max(...items.map((i) => i.size ?? 0))}px`;
+      const circle = document.createElement("span");
+      circle.className = "swatch-size";
+      circle.style.width = circle.style.height = `${item.size}px`;
+      circle.style.background = item.color;
+      box.appendChild(circle);
+      dot = box;
     } else if (iconUrl) {
       dot.className = "swatch icon-tinted";
       dot.style.setProperty("--icon", `url("${iconUrl}")`);

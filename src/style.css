@@ -429,6 +429,26 @@ html, body {
   padding: 2px 0;
 }
 
+/* Layers nested under one toggle, e.g. OME Canvass Results */
+.layer-subgroup-items {
+  padding-left: 20px;
+}
+
+.swatch-size-box {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.swatch-size {
+  display: inline-block;
+  border-radius: 50%;
+  opacity: 0.72;
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+
 .poi-legend-label {
   font-size: 11px;
   color: #444;

@@ -21,6 +21,9 @@ export type POIId =
   | "bus-routes"
   | "outreach-events"
   | "ome-events"
+  | "canvass-snap"
+  | "canvass-rgb-turnout"
+  | "canvass-talk-to-tenants"
   | "nhac-sites"
   | "dycd-sites"
   | "sbs-sites"
@@ -35,12 +38,15 @@ type Attribution = { name: string; href: string };
 export type POIDef = {
   id: POIId;
   label: string;
-  group: "facilities" | "events" | "sites";
+  group: "facilities" | "events" | "canvass" | "sites";
   source: string;
   geomType: POIGeomType;
   color: string;
   colorExpr?: unknown;
-  legend?: { label: string; color: string; icon?: string }[];
+  /** size: a sized circle (px across) for graduated symbol keys */
+  legend?: { label: string; color: string; icon?: string; size?: number }[];
+  /** Point layers: circle area proportional to this number property (graduated symbols) */
+  graduated?: { prop: string };
   hollow?: boolean;
   /** PNG under public/ drawn instead of a dot, on the map and in the menu */
   icon?: string;
@@ -107,6 +113,26 @@ const DYCD_AREA_COLORS: [string, string][] = [
   ["CRED", "#BF360C"],
   ["Unity Works", "#283593"],
 ];
+
+// OME canvass results: one graduated symbol layer per campaign (slug, CAMPAIGN_RECODE, color),
+// circles at each census block sized by door knocks on one shared scale
+const CANVASS_CAMPAIGNS = [
+  ["snap", "SNAP", "#2E7D32"],
+  ["rgb-turnout", "RGB Turnout", "#EF6C00"],
+  ["talk-to-tenants", "Talk to Tenants", "#8E24AA"],
+] as const;
+
+// Circle radius from door knocks: area ∝ count, growing as you zoom in. [zoom, base px, px per √knock]
+const GRADUATED_STOPS: [number, number, number][] = [[10, 2, 0.3], [13, 3, 0.6], [15, 4, 1], [18, 6, 1.8]];
+const graduatedRadius = (prop: string): ExpressionSpecification => {
+  const sqrt = ["sqrt", ["max", 0, ["to-number", ["get", prop], 0]]];
+  return [
+    "interpolate", ["linear"], ["zoom"],
+    ...GRADUATED_STOPS.flatMap(([z, base, k]) => [z, ["+", base, ["*", k, sqrt]]]),
+  ] as unknown as ExpressionSpecification;
+};
+/** Circle diameter in the menu key for a count, as drawn at zoom 13 */
+const keyDiameter = (n: number) => Math.round(2 * (3 + 0.6 * Math.sqrt(n)));
 
 const DYCD_COLOR_EXPR = [
   "match",
@@ -531,6 +557,25 @@ export const POIS: POIDef[] = [
     ],
     attribution: { name: "NYC Mayor's Office of Mass Engagement", href: "https://www.nyc.gov/content/organize/pages/events" },
   },
+  ...CANVASS_CAMPAIGNS.map(([slug, campaign, color]): POIDef => ({
+    id: `canvass-${slug}`,
+    label: campaign,
+    group: "canvass",
+    // Converted from a canvass results export by `npm run data:canvass`
+    source: dataUrl(`canvass/${slug}.geojson`),
+    geomType: "point",
+    color,
+    graduated: { prop: "door_knocks" },
+    legend: [25, 100, 500].map((n) => ({ label: `${n} door knocks`, color, size: keyDiameter(n) })),
+    popupFields: [
+      { key: "door_knocks", label: "Door Knocks" },
+      { key: "doors_knocked", label: "Doors Knocked" },
+      { key: "dates", label: "Canvassed" },
+      { key: "neighborhood", label: "Neighborhood" },
+      { key: "borough", label: "Borough" },
+    ],
+    attribution: { name: "NYC Mayor's Office of Mass Engagement", href: "https://www.nyc.gov/content/organize" },
+  })),
   {
     id: "dycd-sites",
     label: "DYCD Program Sites",
@@ -805,9 +850,9 @@ export async function ensurePOISource(
     return;
   }
 
-  const tryAddLayer = (spec: Parameters<MlMap["addLayer"]>[0]) => {
+  const tryAddLayer = (spec: Parameters<MlMap["addLayer"]>[0], beforeId?: string) => {
     try {
-      map.addLayer(spec);
+      map.addLayer(spec, beforeId);
     } catch (err) {
       console.error(`[pois] addLayer failed for ${(spec as { id: string }).id}:`, err);
     }
@@ -936,6 +981,27 @@ export async function ensurePOISource(
       ...(def.minZoom ? { minzoom: def.minZoom } : {}),
       ...(pointFilters.has(def.id) ? { filter: pointFilters.get(def.id) } : {}),
     });
+  } else if (def.geomType === "point" && def.graduated) {
+    const prop = def.graduated.prop;
+    // Big circles shouldn't hide pins: slot in under any icon layer already on the map
+    const below = map.getStyle().layers.find((l) => l.id.startsWith("poi-") && l.type === "symbol")?.id;
+    tryAddLayer({
+      id: pointLayer(def.id),
+      type: "circle",
+      source: src,
+      paint: {
+        "circle-color": def.color,
+        "circle-radius": graduatedRadius(prop),
+        "circle-opacity": 0.72,
+        "circle-stroke-width": 0.75,
+        "circle-stroke-color": "#ffffff",
+      },
+      layout: {
+        // Small circles on top of big ones, so every block stays clickable
+        "circle-sort-key": ["-", ["to-number", ["get", prop], 0]],
+        visibility: "none",
+      },
+    }, below);
   } else if (def.geomType === "point") {
     tryAddLayer({
       id: pointLayer(def.id),
