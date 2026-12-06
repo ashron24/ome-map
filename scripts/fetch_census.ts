@@ -36,6 +36,16 @@ const ACS_VARS = {
   B06007_001E: "pop_5plus",          // Population 5 years and over
   B06007_005E: "lep_spanish",        // Speak Spanish, speak English less than "very well"
   B06007_008E: "lep_other",          // Speak other languages, speak English less than "very well"
+  // Households with related children under 6 (B11004 — family type by presence and age of related
+  // children; ACS has no household table for under 4 or under 5). Nonfamily households can't have
+  // related children, so these six cells are every household with a child under 6.
+  B11005_001E: "households",         // Total households
+  B11004_004E: "hh_u6_mc_only",      // Married couple: under 6 only
+  B11004_005E: "hh_u6_mc_mixed",     // Married couple: under 6 and 6 to 17
+  B11004_011E: "hh_u6_m_only",       // Male householder: under 6 only
+  B11004_012E: "hh_u6_m_mixed",      // Male householder: under 6 and 6 to 17
+  B11004_017E: "hh_u6_f_only",       // Female householder: under 6 only
+  B11004_018E: "hh_u6_f_mixed",      // Female householder: under 6 and 6 to 17
   // Hispanic subgroups (B03001 — Hispanic or Latino by Specific Origin)
   B03001_004E: "cnt_mexican",
   B03001_005E: "cnt_puerto_rican",
@@ -225,6 +235,9 @@ async function main() {
     const lep =
       d.lep_spanish != null && d.lep_other != null ? d.lep_spanish + d.lep_other : null;
     f.properties.pct_lep = pctOrNull(lep, d.pop_5plus ?? null);
+    const u6Cells = [d.hh_u6_mc_only, d.hh_u6_mc_mixed, d.hh_u6_m_only, d.hh_u6_m_mixed, d.hh_u6_f_only, d.hh_u6_f_mixed];
+    const hhUnder6 = u6Cells.every((v) => v != null) ? u6Cells.reduce((a, b) => a! + b!, 0)! : null;
+    f.properties.pct_hh_children_u6 = pctOrNull(hhUnder6, d.households ?? null);
 
     // ethnicity counts
     for (const prop of ETHNICITY_PROPS) {

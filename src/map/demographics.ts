@@ -47,6 +47,20 @@ const PCT_COLORS = [
   "#B10026",
 ];
 
+// Households with young children run far lower than the other percentages (NYC is roughly
+// one household in eight), so they get their own breaks on the same YlOrRd ramp
+const CHILDREN_BREAKS = [4, 7, 10, 13, 16, 20, 25];
+const CHILDREN_COLORS = [
+  "#FFFFCC",
+  "#FFEDA0",
+  "#FED976",
+  "#FEB24C",
+  "#FD8D3C",
+  "#FC4E2A",
+  "#E31A1C",
+  "#B10026",
+];
+
 // 7-class diverging for income (low=red, mid=neutral, high=green)
 const INCOME_BREAKS = [30000, 45000, 60000, 80000, 100000, 125000, 175000];
 const INCOME_COLORS = [
@@ -116,6 +130,14 @@ export const METRICS: DemographicMetric[] = [
     type: "percent",
     breaks: PCT_BREAKS,
     colors: PCT_COLORS,
+  },
+  {
+    id: "pct_hh_children_u6",
+    label: "% Households w/ Children Under 6",
+    prop: "pct_hh_children_u6",
+    type: "percent",
+    breaks: CHILDREN_BREAKS,
+    colors: CHILDREN_COLORS,
   },
   {
     id: "median_hh_income",
