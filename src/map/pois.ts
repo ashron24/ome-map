@@ -24,6 +24,7 @@ export type POIId =
   | "canvass-snap"
   | "canvass-rgb-turnout"
   | "canvass-talk-to-tenants"
+  | "canvass-tax-the-rich"
   | "nhac-sites"
   | "dycd-sites"
   | "sbs-sites"
@@ -120,6 +121,7 @@ const CANVASS_CAMPAIGNS = [
   ["snap", "SNAP", "#2E7D32"],
   ["rgb-turnout", "RGB Turnout", "#EF6C00"],
   ["talk-to-tenants", "Talk to Tenants", "#8E24AA"],
+  ["tax-the-rich", "Tax the Rich", "#D81B60"],
 ] as const;
 
 // Circle radius from door knocks: area ∝ count, growing as you zoom in. [zoom, base px, px per √knock]

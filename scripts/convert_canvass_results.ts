@@ -28,6 +28,7 @@ const CAMPAIGNS: Record<string, string> = {
   "SNAP": "snap",
   "RGB Turnout": "rgb-turnout",
   "Talk to Tenants": "talk-to-tenants",
+  "Tax the Rich": "tax-the-rich",
 };
 
 type Geometry = { type: string; coordinates: unknown };
