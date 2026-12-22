@@ -113,6 +113,9 @@ async function main() {
   );
 
   const coordsOf = (r: Record<string, string>): Point | null => {
+    // Sessions without a venue or address yet can carry another session's
+    // coordinates as a placeholder, so they don't count
+    if (!clean(r["LOCATION_ADDRESS"]) && !clean(r["LOCATION_NAME"])) return null;
     const pt: Point = [Number(r["LONGITUDE"]), Number(r["LATITUDE"])];
     return clean(r["LATITUDE"]) && clean(r["LONGITUDE"]) && inNyc(pt) ? pt : null;
   };
