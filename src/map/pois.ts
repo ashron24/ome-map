@@ -131,7 +131,7 @@ const CANVASS_CAMPAIGNS = [
   ["snap", "SNAP", "#2E7D32"],
   ["rgb-turnout", "RGB Turnout", "#EF6C00"],
   ["talk-to-tenants", "Talk to Tenants", "#8E24AA"],
-  ["tax-the-rich", "Tax the Rich", "#D81B60"],
+  ["tax-the-rich", "Tax the Rich", "#AD1457"],
 ] as const;
 
 // Circle radius from door knocks: area ∝ count, growing as you zoom in. [zoom, base px, px per √knock]
