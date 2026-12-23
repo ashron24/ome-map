@@ -1170,7 +1170,21 @@ html, body {
     max-height: 55vh;
   }
 
+  /* At the top, left of the map buttons: the bottom has the search box and filter bars */
   #report-hint {
-    bottom: 150px;
+    top: 104px;
+    bottom: auto;
+    left: 8px;
+    right: 52px;
+    transform: none;
+    max-width: none;
+    flex-wrap: wrap;
+  }
+}
+
+/* Phones: the zoom and report buttons move to the top right, under the logo */
+@media (max-width: 640px) {
+  .maplibregl-ctrl-top-right {
+    top: 104px;
   }
 }

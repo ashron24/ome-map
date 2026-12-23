@@ -72,7 +72,7 @@ const map = new MlMap({
   maxZoom: 18,
 });
 
-map.addControl(new NavigationControl({ visualizePitch: false }), "bottom-right");
+const navControl = new NavigationControl({ visualizePitch: false });
 
 // Register the subway station icon whenever the style (re)loads.
 map.on("style.load", () => {
@@ -255,13 +255,28 @@ eventFilters = eventFilterRoot
     mountEventFilter(map, eventFilterRoot, config, { initial: initialState.filters, onChange: onLayersChange }))
   : [];
 
-report = mountReport({
+const reportHandle = mountReport({
   map,
   districts: state.districts,
   pois: state.pois,
   heatmaps: state.heatmaps,
   filterFor: (id) => eventFilters.find((f) => f.layer === id)?.matches,
 });
+report = reportHandle;
+
+// Zoom and report buttons: bottom right, but on phones top right under the
+// logo, as the event filter bars and search box fill the bottom of the screen
+const phone = window.matchMedia("(max-width: 640px)");
+function placeControls() {
+  const corner = phone.matches ? "top-right" : "bottom-right";
+  for (const c of [navControl, reportHandle.control]) if (map.hasControl(c)) map.removeControl(c);
+  // MapLibre stacks a corner's controls outward from its edge: zoom buttons
+  // nearest the edge, report buttons next
+  map.addControl(navControl, corner);
+  map.addControl(reportHandle.control, corner);
+}
+placeControls();
+phone.addEventListener("change", placeControls);
 
 // applyInitialLayers needs the style to be ready first.
 map.once("style.load", () => void applyInitialLayers());

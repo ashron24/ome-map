@@ -1,7 +1,7 @@
 /**
  * Area report: pick an area on the map (click a district or other polygon, or
  * draw one), then a side panel lists what the layers that are on have in it,
- * with a CSV download. Two buttons above the zoom controls start it.
+ * with a CSV download. Two buttons next to the zoom controls start it.
  */
 import type { GeoJSONSource, IControl, Map as MlMap, MapMouseEvent } from "maplibre-gl";
 import { DISTRICTS } from "../map/districts.ts";
@@ -26,6 +26,8 @@ export type ReportDeps = {
 export type ReportHandle = {
   /** Recompute the open report, e.g. after a layer is turned on or off */
   refresh(): void;
+  /** The map buttons, for the caller to place with the other controls */
+  control: IControl;
 };
 
 type Selection = { name: string; kind: string; geom: AreaGeom; area: Area; skipLayer?: string };
@@ -57,16 +59,20 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   selectBtn.addEventListener("click", () => setMode(mode === "select" ? null : "select"));
   drawBtn.addEventListener("click", () => setMode(mode === "draw" ? null : "draw"));
 
+  let ctrlEl: HTMLElement | null = null;
   const control: IControl = {
     onAdd() {
-      const el = document.createElement("div");
-      el.className = "maplibregl-ctrl maplibregl-ctrl-group report-ctrl";
-      el.append(selectBtn, drawBtn);
-      return el;
+      ctrlEl = document.createElement("div");
+      ctrlEl.className = "maplibregl-ctrl maplibregl-ctrl-group report-ctrl";
+      ctrlEl.append(selectBtn, drawBtn);
+      return ctrlEl;
     },
-    onRemove() { /* never removed */ },
+    // Moved between corners when the screen crosses phone width
+    onRemove() {
+      ctrlEl?.remove();
+      ctrlEl = null;
+    },
   };
-  map.addControl(control, "bottom-right");
 
   // ── hint bar (what to do in the current mode) ─────────────────────────────
 
@@ -483,6 +489,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
 
   let timer: number | undefined;
   return {
+    control,
     refresh() {
       if (!selection) return;
       window.clearTimeout(timer);
