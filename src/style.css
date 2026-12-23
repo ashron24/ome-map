@@ -378,6 +378,14 @@ html, body {
   border: 1px solid;
 }
 
+/* Outline-only polygon layers (e.g. NYCHA) */
+.swatch.poly.outline {
+  background: transparent !important;
+  opacity: 1;
+  border-width: 2px;
+  box-sizing: border-box;
+}
+
 .swatch.ramp {
   width: 28px;
   height: 12px;

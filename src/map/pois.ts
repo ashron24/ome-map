@@ -8,6 +8,7 @@ export type POIId =
   | "schools-public"
   | "libraries"
   | "hospitals"
+  | "nycha"
   | "cultural"
   | "daycare-prek"
   | "parks"
@@ -49,6 +50,10 @@ export type POIDef = {
   /** Point layers: circle area proportional to this number property (graduated symbols) */
   graduated?: { prop: string };
   hollow?: boolean;
+  /** Polygon layers: fill opacity (default 0.35; 0 for an outline only) */
+  fillOpacity?: number;
+  /** Polygon layers: outline width in px (default 1.2) */
+  lineWidth?: number | ExpressionSpecification;
   /** PNG under public/ drawn instead of a dot, on the map and in the menu */
   icon?: string;
   /** Recolor the icon's shape per category, like colorExpr: property value → color */
@@ -66,6 +71,8 @@ export type POIDef = {
     prop: string;
     groupBy?: string[];
     minZoom: number;
+    /** Text color (default dark green) */
+    color?: string;
     include?: (props: GeoJSON.GeoJsonProperties, zoom: number) => boolean;
   };
   minZoom?: number;
@@ -114,6 +121,9 @@ const DYCD_AREA_COLORS: [string, string][] = [
   ["CRED", "#BF360C"],
   ["Unity Works", "#283593"],
 ];
+
+// NYCHA developments: outline and labels in maroon
+const NYCHA_COLOR = "#8B0000";
 
 // OME canvass results: one graduated symbol layer per campaign (slug, CAMPAIGN_RECODE, color),
 // circles at each census block sized by door knocks on one shared scale
@@ -336,6 +346,24 @@ export const POIS: POIDef[] = [
       { key: "capacity", label: "Capacity" },
     ],
     attribution: FACDB,
+  },
+  {
+    id: "nycha",
+    label: "NYCHA",
+    group: "facilities",
+    // Converted from NYCHA's developments shapefile by `npm run data:nycha`
+    source: dataUrl("nycha.geojson"),
+    geomType: "polygon",
+    color: NYCHA_COLOR,
+    fillOpacity: 0, // a thick outline only
+    lineWidth: ["interpolate", ["linear"], ["zoom"], 10, 1.5, 13, 2.5, 16, 4] as unknown as ExpressionSpecification,
+    labels: { prop: "development", minZoom: 13, color: NYCHA_COLOR },
+    popupFields: [
+      { key: "development", label: "Development" },
+      { key: "borough", label: "Borough" },
+      { key: "tds_num", label: "TDS #" },
+    ],
+    attribution: { name: "NYCHA", href: "https://www.nyc.gov/site/nycha/index.page" },
   },
   {
     id: "cultural",
@@ -867,7 +895,7 @@ export async function ensurePOISource(
       source: src,
       paint: {
         "fill-color": def.color,
-        "fill-opacity": 0.35,
+        "fill-opacity": def.fillOpacity ?? 0.35,
       },
       layout: { visibility: "none" },
     });
@@ -877,7 +905,7 @@ export async function ensurePOISource(
       source: src,
       paint: {
         "line-color": def.color,
-        "line-width": 1.2,
+        "line-width": def.lineWidth ?? 1.2,
         "line-opacity": 0.9,
       },
       layout: { visibility: "none" },
@@ -901,7 +929,7 @@ export async function ensurePOISource(
           visibility: "none",
         },
         paint: {
-          "text-color": "#1B5E20",
+          "text-color": labels.color ?? "#1B5E20",
           "text-halo-color": "#ffffff",
           "text-halo-width": 1.5,
         },

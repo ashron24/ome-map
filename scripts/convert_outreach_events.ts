@@ -11,51 +11,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Row, readDbf, readPoints } from "./lib/shapefile.ts";
 
 const TARGET = join(process.cwd(), "public/outreach-events.geojson");
 
 // Generous NYC bounding box: [west, south, east, north]
 const NYC_BBOX = [-74.3, 40.45, -73.65, 40.95];
-
-type Row = Record<string, string>;
-
-/** Point geometries from a .shp file, in record order (null for empty shapes). */
-function readPoints(buf: Buffer): ([number, number] | null)[] {
-  const shapeType = buf.readInt32LE(32);
-  if (shapeType !== 1) throw new Error(`Expected a point shapefile, got shape type ${shapeType}`);
-  const points: ([number, number] | null)[] = [];
-  for (let o = 100; o < buf.length; ) {
-    const len = buf.readInt32BE(o + 4) * 2;
-    const type = buf.readInt32LE(o + 8);
-    points.push(type === 1 ? [buf.readDoubleLE(o + 12), buf.readDoubleLE(o + 20)] : null);
-    o += 8 + len;
-  }
-  return points;
-}
-
-/** Records from a .dbf file. Field names are truncated to 10 characters by the format. */
-function readDbf(buf: Buffer): Row[] {
-  const count = buf.readUInt32LE(4);
-  const headerLen = buf.readUInt16LE(8);
-  const recordLen = buf.readUInt16LE(10);
-  const fields: { name: string; len: number }[] = [];
-  for (let p = 32; buf[p] !== 0x0d; p += 32) {
-    fields.push({ name: buf.toString("latin1", p, p + 11).replace(/\0.*$/, ""), len: buf[p + 16] });
-  }
-  const rows: Row[] = [];
-  for (let i = 0; i < count; i++) {
-    let p = headerLen + i * recordLen;
-    if (buf[p] === 0x2a) continue; // deleted record
-    p += 1;
-    const row: Row = {};
-    for (const f of fields) {
-      row[f.name] = buf.toString("utf8", p, p + f.len).trim();
-      p += f.len;
-    }
-    rows.push(row);
-  }
-  return rows;
-}
 
 /** "11/18/26" → "2026-11-18"; empty if unparseable. */
 function isoDate(s: string): string {

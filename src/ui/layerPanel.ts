@@ -413,6 +413,7 @@ function buildPOIRow(
     swatch.style.background = def.color;
     swatch.style.color = def.color;
     swatch.style.borderColor = def.color;
+    if (def.fillOpacity === 0) swatch.classList.add("outline");
   }
   swatch.style.display = input.checked ? "" : "none";
 
