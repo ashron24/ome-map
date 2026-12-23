@@ -4,6 +4,7 @@ import type { DistrictDef } from "./districts.ts";
 import { registerDynamicLabels, refreshDynamicLabels, zoomStopsExpression } from "./dynamicLabels.ts";
 import type { ZoomStops } from "./dynamicLabels.ts";
 import { dataUrl } from "../util/url.ts";
+import { clicksTaken } from "./interaction.ts";
 
 let cdWebsitesCache: Record<string, string> | null = null;
 async function loadCdWebsites(): Promise<Record<string, string>> {
@@ -151,7 +152,7 @@ function wireInteractivity(map: MlMap, def: DistrictDef): void {
   });
 
   map.on("click", fill, async (e) => {
-    if (!e.features?.length) return;
+    if (clicksTaken() || !e.features?.length) return;
     const f = e.features[0] as MapGeoJSONFeature;
     const props = f.properties as { nameCol?: string; nameAlt?: string | null };
     const name = props.nameCol ?? "(unnamed)";

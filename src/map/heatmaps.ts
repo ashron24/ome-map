@@ -1,6 +1,7 @@
 import type { Map as MlMap } from "maplibre-gl";
 import { Popup } from "maplibre-gl";
 import { dataUrl } from "../util/url.ts";
+import { clicksTaken } from "./interaction.ts";
 
 export type HeatmapId = "hpd-violations" | "dob-violations" | "dep-ecb-violations";
 
@@ -120,6 +121,7 @@ function wireHeatmapPopup(map: MlMap, def: HeatmapDef): void {
   let popup: Popup | null = null;
 
   map.on("click", heatLayerId(def.id), (e) => {
+    if (clicksTaken()) return;
     const features = map.queryRenderedFeatures(e.point, { layers: [heatLayerId(def.id)] });
     if (!features.length) return;
 

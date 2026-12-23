@@ -36,6 +36,7 @@ Other features:
 - **Event filter bars** — while an event layer is on, a bar at the top of the map filters it; with both layers on, the bars stack. Within one attribute any checked value matches; across attributes all must match. Each bar shows how many features match (e.g. "3 of 12 events"), **Clear** resets it, and the green download button exports what it shows (all of it when nothing is filtered) to an Excel spreadsheet (`.xlsx`), sorted by date; the file is built in the browser by `src/util/xlsx.ts`, which needs no library. Filters are kept when a layer is turned off and on, or the basemap changes, and are part of the shareable link (see Permalinks). On phones the bars sit just above the search box. Each bar is a `FilterConfig` in `src/ui/eventFilter.ts`:
   - **Agency Events & Outreach**: **event type**, **date** (from/to, or Upcoming / Next 30 days / Past), **agency** and **approximate audience** (at least / at most, or 50+ … 1,000+)
   - **OME Events & Canvasses**: **event type** (Canvass, Event, NYC 101), **date**, **campaign** and **neighborhood**
+- **Area report** — two buttons above the zoom controls report on an area. **Select an area** (cursor on a shape): click any district or polygon layer that's on (Neighborhood, City Council, NYCHA, Parks…). **Draw an area** (dotted shape): click to add corners, then double-click, click the first corner, press Enter or **Finish**; Backspace removes the last corner and Esc or **Cancel** stops. A panel on the right (a sheet at the bottom on phones) lists, for every layer that's on: districts that cover ≥ 1% of the area or have ≥ 5% of their own area in it, with both shares; points inside it; lines crossing it, each route or street segment once; polygons with ≥ 1% of their area in it; graduated canvass layers with their total door knocks; and heatmaps as counts by their first popup field (HPD class, DOB category, DEP status). The layer the area came from is left out, and event layers follow their filter bar. Click a row to zoom to it. The report updates when layers or filters change, and **Download CSV** saves every row (one column per field, plus latitude/longitude for points). While picking or drawing, the layers' own popups stay closed. The code is in `src/report/`; the geometry work loads on first use, with [polygon-clipping](https://github.com/mfogel/polygon-clipping) for overlap areas.
 - **Polygon labels follow the view** — each district and neighborhood is labelled once, and when only part of an area is on screen its label moves into the visible part if it fits there. Labels also stay out from under the layer menu (see `src/map/dynamicLabels.ts`). District labels carry a short prefix where the name is just a number (CC, SS, AD, CG, PP, SD, FB); BIDs, Historic Districts, neighborhoods and ZIP codes use smaller labels.
 - **Park labels** — parks of 5+ acres are labelled from zoom 13 and all parks from zoom 14.5; parcels named just "Park" (mostly road medians) are never labelled.
 - **Subway station names** appear from zoom 13.5.
@@ -280,7 +281,12 @@ ome-map/
     │   ├── demographics.ts        # choropleth metric defs + render
     │   ├── ethnicityLayers.ts     # graduated-symbol ethnicity layers
     │   ├── geocode.ts             # NYC Geoclient client
+    │   ├── interaction.ts         # lets the area report take map clicks from the layers' popups
     │   └── places.ts              # local place matcher for search
+    ├── report/
+    │   ├── report.ts              # area report: map buttons, picking/drawing, side panel, CSV
+    │   ├── compute.ts             # what each active layer has in the area (loaded on first use)
+    │   └── geometry.ts            # point/line/polygon-in-area tests and overlap areas
     ├── ui/
     │   ├── layerPanel.ts          # left-side layer menu (title roll-up, legends)
     │   ├── search.ts              # search box

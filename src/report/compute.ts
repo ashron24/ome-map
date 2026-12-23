@@ -1,0 +1,242 @@
+/**
+ * Builds an area report: for every layer that's on, the features in the area.
+ * Districts list their share of the area, point layers the points inside it,
+ * lines those that cross it, polygons those that overlap it, and heatmaps a
+ * count by category. Loaded on first use, with polygon-clipping.
+ */
+import { DISTRICTS } from "../map/districts.ts";
+import type { DistrictDef } from "../map/districts.ts";
+import { POIS } from "../map/pois.ts";
+import type { POIDef } from "../map/pois.ts";
+import { HEATMAPS } from "../map/heatmaps.ts";
+import type { HeatmapDef } from "../map/heatmaps.ts";
+import {
+  bboxOf, bboxesTouch, geomArea, lineInArea, overlapArea, pointInArea,
+} from "./geometry.ts";
+import type { Area, AreaGeom, BBox, Pt } from "./geometry.ts";
+
+export { areaFromRing, makeArea, pointInGeom } from "./geometry.ts";
+export type { Area, AreaGeom, BBox, Pt } from "./geometry.ts";
+
+export type ReportRow = {
+  /** [label, value] pairs, as in the layer's popup; the first is the row's title */
+  cells: [string, string][];
+  /** Where to zoom when the row is clicked */
+  point?: Pt;
+  bbox?: BBox;
+};
+
+export type ReportGroup = {
+  key: string;
+  title: string;
+  color: string;
+  /** The layer's icon (path under public/), shown instead of a color dot */
+  icon?: string;
+  kind: "district" | "poi" | "heatmap";
+  /** One-line summary under the title, e.g. total door knocks */
+  summary?: string;
+  rows: ReportRow[];
+};
+
+export type ReportInput = {
+  area: Area;
+  districts: Set<string>;
+  pois: Set<string>;
+  heatmaps: Set<string>;
+  /** The layer the area was picked from, left out of the report */
+  skipLayer?: string;
+  /** Event filters: features a filter hides stay out of the report */
+  filterFor: (poiId: string) => ((p: Record<string, unknown>) => boolean) | undefined;
+};
+
+// Districts count when they cover ≥ 1% of the area or have ≥ 5% of their own
+// area in it, so neighbors that only share a boundary are left out
+const DISTRICT_MIN_AREA_SHARE = 0.01;
+const DISTRICT_MIN_OWN_SHARE = 0.05;
+// Polygons (parks, NYCHA…) count when ≥ 1% of them is in the area
+const POLYGON_MIN_OWN_SHARE = 0.01;
+
+const cache = new Map<string, Promise<GeoJSON.FeatureCollection>>();
+
+/** A layer's GeoJSON, fetched once (usually from the browser cache, as the map loaded it) */
+export function loadGeoJSON(url: string): Promise<GeoJSON.FeatureCollection> {
+  let p = cache.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+      return r.json() as Promise<GeoJSON.FeatureCollection>;
+    });
+    p.catch(() => cache.delete(url));
+    cache.set(url, p);
+  }
+  return p;
+}
+
+const bboxes = new WeakMap<GeoJSON.Feature, BBox>();
+function featureBBox(f: GeoJSON.Feature): BBox {
+  let b = bboxes.get(f);
+  if (!b) bboxes.set(f, (b = bboxOf(f.geometry)));
+  return b;
+}
+
+const isPolygon = (g: GeoJSON.Geometry | null): g is AreaGeom =>
+  !!g && (g.type === "Polygon" || g.type === "MultiPolygon");
+
+export const districtKey = (id: string) => `district:${id}`;
+export const poiKey = (id: string) => `poi:${id}`;
+
+export async function buildReport(input: ReportInput): Promise<ReportGroup[]> {
+  const jobs: Promise<ReportGroup | null>[] = [];
+  for (const def of DISTRICTS) {
+    if (input.districts.has(def.id) && districtKey(def.id) !== input.skipLayer) jobs.push(districtGroup(def, input.area));
+  }
+  for (const def of POIS) {
+    if (input.pois.has(def.id) && poiKey(def.id) !== input.skipLayer) {
+      jobs.push(poiGroup(def, input.area, input.filterFor(def.id)));
+    }
+  }
+  for (const def of HEATMAPS) if (input.heatmaps.has(def.id)) jobs.push(heatmapGroup(def, input.area));
+  const groups = await Promise.all(jobs.map((j) => j.catch((err) => {
+    console.error("[report]", err);
+    return null;
+  })));
+  return groups.filter((g): g is ReportGroup => g !== null);
+}
+
+const pct = (x: number) => (x >= 0.995 ? "100%" : x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
+
+async function districtGroup(def: DistrictDef, area: Area): Promise<ReportGroup> {
+  const fc = await loadGeoJSON(def.source);
+  const found: { name: string; share: number; own: number; bbox: BBox }[] = [];
+  for (const f of fc.features) {
+    if (!isPolygon(f.geometry) || !bboxesTouch(featureBBox(f), area.bbox)) continue;
+    const overlap = overlapArea(f.geometry, area);
+    if (!overlap) continue;
+    const share = overlap / area.area;
+    const own = overlap / geomArea(f.geometry);
+    if (share < DISTRICT_MIN_AREA_SHARE && own < DISTRICT_MIN_OWN_SHARE) continue;
+    const name = String(f.properties?.["nameCol"] ?? "");
+    found.push({ name: (def.labelPrefix ?? "") + name, share, own, bbox: featureBBox(f) });
+  }
+  found.sort((a, b) => b.share - a.share);
+  return {
+    key: districtKey(def.id),
+    title: def.label,
+    color: def.color,
+    kind: "district",
+    rows: found.map((d) => ({
+      cells: [
+        ["Name", d.name],
+        ["Share of Area", pct(d.share)],
+        ["Share of District Inside", pct(d.own)],
+      ],
+      bbox: d.bbox,
+    })),
+  };
+}
+
+async function poiGroup(
+  def: POIDef,
+  area: Area,
+  keep: ((p: Record<string, unknown>) => boolean) | undefined,
+): Promise<ReportGroup> {
+  const fc = await loadGeoJSON(def.source);
+  const hits: GeoJSON.Feature[] = [];
+  for (const f of fc.features) {
+    const g = f.geometry;
+    if (!g) continue;
+    const props = (f.properties ?? {}) as Record<string, unknown>;
+    if (keep && !keep(props)) continue;
+    let inside = false;
+    if (g.type === "Point") inside = pointInArea(g.coordinates as Pt, area);
+    else if (g.type === "MultiPoint") inside = (g.coordinates as Pt[]).some((pt) => pointInArea(pt, area));
+    else if (!bboxesTouch(featureBBox(f), area.bbox)) inside = false;
+    else if (g.type === "LineString" || g.type === "MultiLineString") inside = lineInArea(g, area);
+    else if (isPolygon(g)) {
+      const overlap = overlapArea(g, area);
+      inside = overlap === null
+        // The clipper failed: fall back to "a corner is inside"
+        ? (g.type === "Polygon" ? g.coordinates[0] : g.coordinates[0][0]).some((pt) => pointInArea(pt as Pt, area))
+        : overlap / Math.max(geomArea(g), 1e-9) >= POLYGON_MIN_OWN_SHARE;
+    }
+    if (inside) hits.push(f);
+  }
+
+  // Events by date, everything else by name
+  const props = (f: GeoJSON.Feature) => (f.properties ?? {}) as Record<string, unknown>;
+  const firstKey = def.popupFields[0]?.key;
+  const sortKey = (f: GeoJSON.Feature) => String(props(f)["date_iso"] ?? props(f)[firstKey] ?? "");
+  if (def.graduated) {
+    const n = (f: GeoJSON.Feature) => Number(props(f)[def.graduated!.prop]) || 0;
+    hits.sort((a, b) => n(b) - n(a));
+  } else {
+    hits.sort((a, b) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }));
+  }
+
+  let rows: ReportRow[] = hits.map((f) => ({
+    cells: def.popupFields
+      .map(({ key, label }): [string, string] => [label, display(props(f)[key])])
+      .filter(([, v]) => v !== ""),
+    ...(f.geometry!.type === "Point" ? { point: f.geometry!.coordinates as Pt } : { bbox: featureBBox(f) }),
+  }));
+
+  // Lines come in many segments with the same attributes (one bus route, one
+  // bike lane block by block): list each once, zooming to all its pieces
+  if (def.geomType === "line") {
+    const byText = new Map<string, ReportRow>();
+    for (const r of rows) {
+      const k = r.cells.map(([, v]) => v).join("\u0001");
+      const seen = byText.get(k);
+      if (!seen) byText.set(k, { ...r });
+      else if (seen.bbox && r.bbox) {
+        seen.bbox = [
+          Math.min(seen.bbox[0], r.bbox[0]), Math.min(seen.bbox[1], r.bbox[1]),
+          Math.max(seen.bbox[2], r.bbox[2]), Math.max(seen.bbox[3], r.bbox[3]),
+        ];
+      }
+    }
+    rows = [...byText.values()];
+  }
+
+  let summary: string | undefined;
+  if (def.graduated) {
+    const total = hits.reduce((t, f) => t + (Number(props(f)[def.graduated!.prop]) || 0), 0);
+    const label = def.popupFields.find((p) => p.key === def.graduated!.prop)?.label ?? def.graduated.prop;
+    summary = `${total.toLocaleString("en-US")} ${label.toLowerCase()} on ${hits.length.toLocaleString("en-US")} blocks`;
+  }
+  if (keep && fc.features.some((f) => !keep(props(f)))) summary = "Filtered as on the map";
+
+  // The same icon the layer menu shows
+  const icon = def.icon ?? def.iconByCategory?.icons[0]?.[1] ?? def.legend?.find((l) => l.icon)?.icon;
+  return { key: poiKey(def.id), title: def.label, color: def.color, icon, kind: "poi", summary, rows };
+}
+
+async function heatmapGroup(def: HeatmapDef, area: Area): Promise<ReportGroup> {
+  const fc = await loadGeoJSON(def.source);
+  const field = def.popupFields?.[0];
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const f of fc.features) {
+    if (f.geometry?.type !== "Point" || !pointInArea(f.geometry.coordinates as Pt, area)) continue;
+    total++;
+    const v = field ? display(f.properties?.[field.key]) || "(none)" : "All";
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  const rows: ReportRow[] = [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([v, n]) => ({ cells: [[field?.label ?? "Category", v], ["Count", n.toLocaleString("en-US")]] }));
+  return {
+    key: `heatmap:${def.id}`,
+    title: def.label,
+    color: "#E64A19",
+    kind: "heatmap",
+    summary: `${total.toLocaleString("en-US")} in the area`,
+    rows,
+  };
+}
+
+function display(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+  return String(v).trim();
+}

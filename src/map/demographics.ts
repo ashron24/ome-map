@@ -1,6 +1,7 @@
 import type { Map as MlMap, MapGeoJSONFeature, ExpressionSpecification } from "maplibre-gl";
 import { Popup } from "maplibre-gl";
 import { dataUrl } from "../util/url.ts";
+import { clicksTaken } from "./interaction.ts";
 
 export type DemographicMetric = {
   id: string;
@@ -254,7 +255,7 @@ function wireDemographicsPopup(map: MlMap, fillLayerId: string): void {
     map.getCanvas().style.cursor = "";
   });
   map.on("click", fillLayerId, (e) => {
-    if (!e.features?.length || !currentMetric) return;
+    if (clicksTaken() || !e.features?.length || !currentMetric) return;
     const f = e.features[0] as MapGeoJSONFeature;
     const props = (f.properties ?? {}) as Record<string, unknown>;
     const geo = geoOf(currentMetric);

@@ -1,6 +1,7 @@
 import type { Map as MlMap, MapGeoJSONFeature, ExpressionSpecification, FilterSpecification } from "maplibre-gl";
 import { Popup } from "maplibre-gl";
 import { dataUrl } from "../util/url.ts";
+import { clicksTaken } from "./interaction.ts";
 import { registerDynamicLabels, refreshDynamicLabels, zoomStopsExpression } from "./dynamicLabels.ts";
 import type { ZoomStops } from "./dynamicLabels.ts";
 
@@ -735,6 +736,8 @@ export const POIS: POIDef[] = [
 
 const poiSourceId = (id: string) => `poi-${id}`;
 const fillLayer = (id: string) => `poi-${id}-fill`;
+/** A polygon layer's fill, which takes its clicks */
+export const poiFillLayerId = fillLayer;
 const outlineLayer = (id: string) => `poi-${id}-outline`;
 const lineLayer = (id: string) => `poi-${id}-line`;
 const lineLabelLayer = (id: string) => `poi-${id}-line-label`;
@@ -1098,7 +1101,7 @@ function wirePOIInteractivity(map: MlMap, def: POIDef): void {
   });
 
   map.on("click", interactive, (e) => {
-    if (!e.features?.length) return;
+    if (clicksTaken() || !e.features?.length) return;
     const f = e.features[0] as MapGeoJSONFeature;
     const props = (f.properties ?? {}) as Record<string, unknown>;
 

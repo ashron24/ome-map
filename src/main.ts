@@ -45,6 +45,8 @@ import {
 import type { AppState } from "./state/urlState.ts";
 import { STATION_ICON, stationIcon } from "./map/basemap-style.ts";
 import { setLabelOccluder } from "./map/dynamicLabels.ts";
+import { mountReport } from "./report/report.ts";
+import type { ReportHandle } from "./report/report.ts";
 
 // MapLibre 6 locates its worker next to its own module, which Vite moves when
 // bundling; point it at the worker file Vite emits instead.
@@ -110,6 +112,13 @@ function snapshotState(): AppState {
 const persist = debounce(() => writeHash(snapshotState()), 250);
 
 let eventFilters: EventFilterHandle[] = [];
+let report: ReportHandle | null = null;
+
+// A layer or filter changed: update the link, and the area report if one is open
+const onLayersChange = () => {
+  persist();
+  report?.refresh();
+};
 
 map.on("moveend", persist);
 
@@ -178,7 +187,7 @@ function mountPanel() {
     activePOIs: state.pois,
     activeHeatmaps: state.heatmaps,
     activeEthnicities: state.ethnicities,
-    onChange: persist,
+    onChange: onLayersChange,
     initialMetric: initialState.metric,
     initialEthnicities: initialState.ethnicities,
     // Phones start with the menu rolled up to its title bar
@@ -243,8 +252,16 @@ if (searchRoot) mountSearch(map, searchRoot);
 const eventFilterRoot = document.getElementById("event-filter-root");
 eventFilters = eventFilterRoot
   ? FILTERS.map((config) =>
-    mountEventFilter(map, eventFilterRoot, config, { initial: initialState.filters, onChange: persist }))
+    mountEventFilter(map, eventFilterRoot, config, { initial: initialState.filters, onChange: onLayersChange }))
   : [];
+
+report = mountReport({
+  map,
+  districts: state.districts,
+  pois: state.pois,
+  heatmaps: state.heatmaps,
+  filterFor: (id) => eventFilters.find((f) => f.layer === id)?.matches,
+});
 
 // applyInitialLayers needs the style to be ready first.
 map.once("style.load", () => void applyInitialLayers());

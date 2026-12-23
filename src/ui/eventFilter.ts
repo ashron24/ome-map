@@ -150,6 +150,8 @@ export type EventFilterHandle = {
   layer: POIId;
   /** Hash params for a shareable link: only the fields that narrow the layer */
   params(): Record<string, string>;
+  /** Whether a feature passes the filter (always, when nothing is set) */
+  matches(props: Record<string, unknown>): boolean;
 };
 
 /** Per-field filter state: checked values, or a from/to range */
@@ -164,7 +166,7 @@ export function mountEventFilter(
   opts: { initial: Record<string, string>; onChange: () => void },
 ): EventFilterHandle {
   const def = POIS.find((p) => p.id === config.layer);
-  if (!def) return { layer: config.layer, params: () => ({}) };
+  if (!def) return { layer: config.layer, params: () => ({}), matches: () => true };
 
   // Starting state from a shared link; bad values are dropped
   const states: FieldState[] = config.fields.map((f) => {
@@ -531,6 +533,7 @@ export function mountEventFilter(
 
   return {
     layer: config.layer,
+    matches: (p) => matches(p as Props),
     params: () => {
       const out: Record<string, string> = {};
       config.fields.forEach((f, i) => {

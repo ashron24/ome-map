@@ -32,6 +32,7 @@
   "dependencies": {
     "lineclip": "^2.0.0",
     "maplibre-gl": "^6.16.0",
+    "polygon-clipping": "^0.15.7",
     "polylabel": "^2.1.0"
   },
   "devDependencies": {

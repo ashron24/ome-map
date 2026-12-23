@@ -1,6 +1,7 @@
 import type { Map as MlMap, MapGeoJSONFeature } from "maplibre-gl";
 import { Popup } from "maplibre-gl";
 import { dataUrl } from "../util/url.ts";
+import { clicksTaken } from "./interaction.ts";
 
 export type EthnicityLayer = {
   id: string;
@@ -95,6 +96,7 @@ function wirePopup(map: MlMap): void {
   });
 
   map.on("click", (e) => {
+    if (clicksTaken()) return;
     const features = map.queryRenderedFeatures(e.point, { layers: allLayerIds });
     if (!features.length) return;
 
