@@ -24,6 +24,8 @@ type BBox = [number, number, number, number];
 type Part = {
   rings: Ring[];
   bbox: BBox;
+  /** Area of the outer ring, in Mercator units² */
+  size: number;
   // Pole of the whole part, computed lazily
   pole?: { pt: Pt; dist: number };
 };
@@ -51,6 +53,13 @@ export type DynamicLabelOptions = {
   textSize: ZoomStops;
   /** text-max-width in ems, matching the layer */
   maxWidthEms: number;
+  /**
+   * Label every part of an area that the label fits inside (at least one, as
+   * usual), and break a label that would spill over the area's edge into one
+   * word per line when that fits. The text goes in each point's `labelText`
+   * property, for the layer's text-field.
+   */
+  everyPart?: boolean;
 };
 
 type LabelSet = DynamicLabelOptions & { areas: Area[] };
@@ -194,7 +203,7 @@ function splitParts(rings: Ring[]): Part[] {
     }
     const depth = parent ? parent.depth + 1 : 0;
     if (depth % 2 === 0) {
-      const part: Part = { rings: [r.ring], bbox: r.bbox };
+      const part: Part = { rings: [r.ring], bbox: r.bbox, size: r.size };
       parts.push(part);
       placed.push({ ...r, depth, part });
     } else {
@@ -242,11 +251,14 @@ function update(map: MlMap, set: LabelSet): void {
       // by a variable anchor (e.g. text left of its point) still clears it
       const blocked = occluder && [occluder[0], occluder[1], occluder[2] + w + shift, occluder[3] + h + shift] as BBox;
       const regions = blocked ? subtractRect(view, blocked) : [view];
-      const pt = placeLabel(area, view, regions, blocked, pxPerUnit, w, h);
-      if (pt) {
+      const placed = set.everyPart
+        ? placeEachPart(area, view, regions, blocked, pxPerUnit, fontPx, set.maxWidthEms)
+        : [{ pt: placeLabel(area, view, regions, blocked, pxPerUnit, w, h), text: area.text }];
+      for (const { pt, text } of placed) {
+        if (!pt) continue;
         features.push({
           type: "Feature",
-          properties: area.props,
+          properties: { ...area.props, labelText: text },
           geometry: { type: "Point", coordinates: fromMercator(pt) },
         });
       }
@@ -302,6 +314,65 @@ function placeLabel(
     if (inBBox(own, view) && !(occluder && boxOverlaps(own, w, h, occluder))) return own;
   }
   return bestWhole?.pt ?? null;
+}
+
+// A part this share of the area's largest part, or this big, is labelled even when the label overhangs it
+const MAJOR_PART = 0.15;
+// 2.5 km² at NYC's latitude, in Mercator units² (1 km ≈ 1 / 30,370 units there)
+const MAJOR_PART_UNITS2 = 2.5 / 30370 ** 2;
+
+/**
+ * A label point for each part of the area, in view, that the label fits
+ * inside: on one line if it fits, else one word per line. Major parts are
+ * labelled (wrapped) even when neither fits; small islands only when it fits.
+ * If no part is labelled, the area still gets its one usual label, wrapped.
+ */
+function placeEachPart(
+  area: Area,
+  view: BBox,
+  regions: BBox[],
+  occluder: BBox | null,
+  pxPerUnit: number,
+  fontPx: number,
+  maxWidthEms: number,
+): { pt: Pt | null; text: string }[] {
+  const texts = [area.text];
+  const wrapped = area.text.split(/\s+/).filter(Boolean).join("\n");
+  if (wrapped !== area.text) texts.push(wrapped);
+  const boxes = texts.map((t) => labelBoxPx(t, fontPx, maxWidthEms).map((v) => v / pxPerUnit) as [number, number]);
+  const minW = Math.min(...boxes.map((b) => b[0]));
+  const minH = Math.min(...boxes.map((b) => b[1]));
+
+  const largest = Math.max(...area.parts.map((p) => p.size));
+  const out: { pt: Pt; text: string }[] = [];
+  for (const part of area.parts) {
+    if (!intersects(part.bbox, view)) continue;
+    const major = part.size >= MAJOR_PART * largest || part.size >= MAJOR_PART_UNITS2;
+    // Too small for any version of the label
+    if (!major && (part.bbox[2] - part.bbox[0] < minW || part.bbox[3] - part.bbox[1] < minH)) continue;
+
+    let best: { pt: Pt; dist: number; rings: Ring[] } | null = null;
+    if (regions.some((r) => contains(r, part.bbox))) {
+      best = { ...partPole(part), rings: part.rings };
+    } else {
+      for (const region of regions) {
+        if (!intersects(part.bbox, region)) continue;
+        const rings = clipRings(part.rings, region);
+        if (!rings.length) continue;
+        const pole = poleOf(rings, 1 / pxPerUnit);
+        if (!best || pole.dist > best.dist) best = { ...pole, rings };
+      }
+    }
+    if (!best) continue;
+    const i = boxes.findIndex(([w, h]) => best.dist >= Math.min(w, h) / 2 && boxFits(best.pt, w, h, best.rings));
+    if (i >= 0) out.push({ pt: best.pt, text: texts[i] });
+    else if (major && !(occluder && boxOverlaps(best.pt, ...boxes[boxes.length - 1], occluder))) {
+      out.push({ pt: best.pt, text: texts[texts.length - 1] });
+    }
+  }
+  if (out.length) return out;
+  const [w, h] = boxes[boxes.length - 1];
+  return [{ pt: placeLabel(area, view, regions, occluder, pxPerUnit, w, h), text: texts[texts.length - 1] }];
 }
 
 /** The occluding element's screen rect in Mercator units, clamped to the view. */
@@ -451,21 +522,23 @@ function interpolateStops(stops: ZoomStops, zoom: number): number {
   return stops[stops.length - 1][1];
 }
 
-/** Approximate rendered [width, height] in px, word-wrapped like text-max-width. */
+/** Approximate rendered [width, height] in px, word-wrapped like text-max-width; "\n" breaks a line. */
 function labelBoxPx(text: string, fontPx: number, maxWidthEms: number): [number, number] {
   const maxChars = Math.max(1, Math.floor(maxWidthEms / CHAR_EM));
   const lines: number[] = [];
-  let line = 0;
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    const next = line ? line + 1 + word.length : word.length;
-    if (line && next > maxChars) {
-      lines.push(line);
-      line = word.length;
-    } else {
-      line = next;
+  for (const para of text.split("\n")) {
+    let line = 0;
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const next = line ? line + 1 + word.length : word.length;
+      if (line && next > maxChars) {
+        lines.push(line);
+        line = word.length;
+      } else {
+        line = next;
+      }
     }
+    if (line) lines.push(line);
   }
-  if (line) lines.push(line);
   const widest = Math.max(0, ...lines);
   return [
     widest * CHAR_EM * fontPx + 2 * BOX_PAD_PX,

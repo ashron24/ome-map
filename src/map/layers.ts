@@ -101,7 +101,9 @@ export async function ensureDistrictSource(
     type: "symbol",
     source: labelSrc,
     layout: {
-      "text-field": def.labelPrefix
+      "text-field": def.labelEveryPart
+        ? ["coalesce", ["get", "labelText"], ""]
+        : def.labelPrefix
         ? ["concat", def.labelPrefix, ["coalesce", ["get", "nameCol"], ""]]
         : ["coalesce", ["get", "nameCol"], ""],
       "text-font": ["Noto Sans Bold"],
@@ -132,6 +134,7 @@ export async function ensureDistrictSource(
     text: (p) => (def.labelPrefix ?? "") + ((p?.["nameCol"] as string | undefined) ?? ""),
     textSize,
     maxWidthEms,
+    everyPart: def.labelEveryPart,
   });
 
   wireInteractivity(map, def);
@@ -160,8 +163,14 @@ function wireInteractivity(map: MlMap, def: DistrictDef): void {
     const attribution = `<a class="attribution-link" href="${def.attribution.href}" target="_blank" rel="noopener">${escapeHtml(def.attribution.name)}</a>`;
 
     let extraRows = "";
+    let nameLabel = def.labelPrefix?.trim() ?? "Name";
 
-    if (def.id === "cd") {
+    if (def.id === "bmt") {
+      nameLabel = "Borough Manager";
+      const p = f.properties as { community_boards?: string; neighborhoods?: string };
+      if (p.community_boards) extraRows += `<dt>Community Boards</dt><dd>${escapeHtml(p.community_boards)}</dd>`;
+      if (p.neighborhoods) extraRows += `<dt>Neighborhoods</dt><dd>${escapeHtml(p.neighborhoods)}</dd>`;
+    } else if (def.id === "cd") {
       const [websites, officials] = await Promise.all([loadCdWebsites(), loadOfficials()]);
       const cdUrl = websites[name];
       if (cdUrl) {
@@ -186,11 +195,12 @@ function wireInteractivity(map: MlMap, def: DistrictDef): void {
     }
 
     popup?.remove();
-    popup = new Popup({ closeOnClick: true })
+    // The turf popup lists many neighborhoods: give it room
+    popup = new Popup({ closeOnClick: true, ...(def.id === "bmt" ? { maxWidth: "420px" } : {}) })
       .setLngLat(e.lngLat)
       .setHTML(
         `<div><strong>${escapeHtml(def.label)}</strong></div>` +
-          `<dl><dt>${escapeHtml(def.labelPrefix?.trim() ?? "Name")}</dt><dd>${escapeHtml(name)}</dd>${alt}${extraRows}</dl>` +
+          `<dl><dt>${escapeHtml(nameLabel)}</dt><dd>${escapeHtml(name)}</dd>${alt}${extraRows}</dl>` +
           `<div style="margin-top:6px;font-size:11px;color:#999;">Source: ${attribution}</div>`,
       )
       .addTo(map);

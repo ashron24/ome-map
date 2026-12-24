@@ -14,7 +14,8 @@ export type DistrictId =
   | "fb"
   | "hc"
   | "bid"
-  | "hd";
+  | "hd"
+  | "bmt";
 
 export type DistrictDef = {
   id: DistrictId;
@@ -27,6 +28,8 @@ export type DistrictDef = {
   labelPrefix?: string;
   /** Smaller labels, for layers with many small areas */
   smallLabels?: boolean;
+  /** Label each part of an area, breaking a label onto one word per line when it would spill over the edge */
+  labelEveryPart?: boolean;
   group: "core" | "extra";
   source: string;
   attribution: { name: string; href: string };
@@ -180,5 +183,18 @@ export const DISTRICTS: DistrictDef[] = [
     group: "core",
     source: dataUrl("data/boundaries/nta.geojson"),
     attribution: NYC_DCP_BBL,
+  },
+  {
+    id: "bmt",
+    label: "OME Borough Manager",
+    color: "#C2185B",
+    lineWidth: 3,
+    labelEveryPart: true,
+    // Wide enough for any manager's name on one line; labels wrap only when they'd spill over
+    labelMaxWidth: 30,
+    group: "core",
+    // Converted from OME's turf shapefile by `npm run data:bm-turfs`; labeled by manager
+    source: dataUrl("borough-manager-turfs.geojson"),
+    attribution: { name: "NYC Mayor's Office of Mass Engagement", href: "https://www.nyc.gov/content/organize" },
   },
 ];
