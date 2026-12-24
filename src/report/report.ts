@@ -34,7 +34,8 @@ type Selection = { name: string; kind: string; geom: AreaGeom; area: Area; skipL
 
 const AREA_SRC = "report-area";
 const DRAW_SRC = "report-draw";
-const AREA_COLOR = "#1E88E5";
+// Dark gray, so the outline doesn't blend with any layer's color
+const AREA_COLOR = "#374151";
 // Rows listed per layer in the panel; the CSV has them all
 const MAX_ROWS = 300;
 
