@@ -14,6 +14,7 @@
     "data:census": "tsx scripts/fetch_census.ts",
     "data:census-bg": "tsx scripts/fetch_census_blockgroups.ts",
     "data:census-stats": "tsx scripts/fetch_census_stats.ts",
+    "data:block-districts": "tsx scripts/build_block_districts.ts",
     "data:dycd": "tsx scripts/fetch_dycd.ts",
     "data:sbs": "tsx scripts/fetch_sbs.ts",
     "data:cbos": "tsx scripts/fetch_cbos.ts",
@@ -28,8 +29,8 @@
     "data:canvass": "tsx scripts/convert_canvass_results.ts",
     "data:nycha": "tsx scripts/convert_nycha.ts",
     "data:community-orgs": "tsx scripts/convert_community_orgs.ts",
-    "data:all": "npm run data:boundaries && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:census-stats && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials",
-    "data:all:direct": "npm run data:boundaries:direct && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:census-stats && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials"
+    "data:all": "npm run data:boundaries && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:census-stats && npm run data:block-districts && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials",
+    "data:all:direct": "npm run data:boundaries:direct && npm run data:pois && npm run data:heatmaps && npm run data:census && npm run data:census-bg && npm run data:census-stats && npm run data:block-districts && npm run data:dycd && npm run data:sbs && npm run data:cbos && npm run data:dsny && npm run data:food && npm run data:universities && npm run data:cb-websites && npm run data:officials"
   },
   "dependencies": {
     "jspdf": "^4.2.1",

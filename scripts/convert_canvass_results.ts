@@ -17,8 +17,9 @@ import "./lib/retryFetch.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import polylabel from "polylabel";
 import { clean, parseCsv, stripBom } from "./lib/csv.ts";
+import { interiorPoint } from "./lib/interiorPoint.ts";
+import type { Geometry } from "./lib/interiorPoint.ts";
 
 const TARGET = join(process.cwd(), "public/canvass");
 const BLOCKS_URL = "https://data.cityofnewyork.us/resource/wmsu-5muw.geojson";
@@ -30,22 +31,6 @@ const CAMPAIGNS: Record<string, string> = {
   "Talk to Tenants": "talk-to-tenants",
   "Tax the Rich": "tax-the-rich",
 };
-
-type Geometry = { type: string; coordinates: unknown };
-type Ring = number[][];
-
-/** A point inside the block: polylabel of its largest part, rounded to ~1 m. */
-function interiorPoint(g: Geometry): [number, number] {
-  const polys = (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]) as Ring[][];
-  const area = (ring: Ring) =>
-    Math.abs(ring.reduce((s, [x, y], i) => {
-      const [x2, y2] = ring[(i + 1) % ring.length];
-      return s + x * y2 - x2 * y;
-    }, 0));
-  const largest = polys.reduce((a, b) => (area(b[0]) > area(a[0]) ? b : a));
-  const [x, y] = polylabel(largest, 0.000005);
-  return [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5];
-}
 
 async function fetchBlocks(ids: string[]): Promise<Map<string, Geometry>> {
   const shapes = new Map<string, Geometry>();

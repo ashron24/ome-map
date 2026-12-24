@@ -6,7 +6,7 @@
  */
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
-import type { Demographics, OverlapBox, ReportGroup } from "./compute.ts";
+import type { Demographics, DistrictOverlap, OverlapBox, ReportGroup } from "./compute.ts";
 
 export type PdfInput = {
   title: string;
@@ -200,9 +200,7 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
   const note =
-    `American Community Survey ${d.acsYear - 4}–${d.acsYear} 5-year estimates for the ${d.tracts.toLocaleString("en-US")} census ` +
-    `tract${d.tracts === 1 ? "" : "s"} touching the area; a tract partly in the area counts by the share of its area inside. ` +
-    "Source: U.S. Census Bureau";
+    `American Community Survey ${d.acsYear - 4}–${d.acsYear} 5-year estimates (Census Tracts). Source: U.S. Census Bureau`;
   const lines = doc.splitTextToSize(note, pageW - 2 * PAGE_MARGIN) as string[];
   doc.text(lines, PAGE_MARGIN, top + 2);
   top += 10 * lines.length + 4;
@@ -211,21 +209,25 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   for (const column of [0, 1] as const) {
     const left = PAGE_MARGIN + column * (colW + gap);
     let y = top;
-    d.sections.filter((s) => s.column === column).forEach((s, i) => {
+    // A table with its own header stays when every row was too small, saying so
+    d.sections.filter((s) => s.column === column && (s.rows.length || s.head)).forEach((s, i) => {
+      const empty = !s.rows.length;
       autoTable(doc, {
         startY: y,
         margin: { left, right: pageW - left - colW, bottom: PAGE_MARGIN + 14 },
         tableWidth: colW,
-        // One header row per column, not per section
-        head: i === 0 ? [["", "Total", "%"]] : undefined,
-        body: s.rows.map((r) => [pdfText(r.label), r.value, r.pct ?? ""]),
+        // A header row on the column's first table, and on tables with a label of their own
+        head: i === 0 || s.head ? [[pdfText(s.head ?? ""), "Total", "%"]] : undefined,
+        body: empty
+          ? [[{ content: s.minCount && s.minCount > 1 ? `None with ${s.minCount.toLocaleString("en-US")} or more people` : "None", colSpan: 3, styles: { textColor: MUTED, fontStyle: "italic" } }]]
+          : s.rows.map((r) => [pdfText(r.label), r.value, r.pct ?? ""]),
         ...tableStyle(),
         styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
         columnStyles: { 1: { halign: "right", cellWidth: 58 }, 2: { halign: "right", cellWidth: 40 } },
         didParseCell: (c) => {
           if (c.section === "head" && c.column.index > 0) c.cell.styles.halign = "center";
           if (c.section !== "body" || c.column.index !== 0) return;
-          const indent = s.rows[c.row.index].indent;
+          const indent = s.rows[c.row.index]?.indent;
           if (indent) c.cell.styles.cellPadding = { top: 2, bottom: 2, left: 4 + 10 * indent, right: 4 };
         },
       });
@@ -243,7 +245,7 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   const basisLines = doc.splitTextToSize(basis, pageW - 2 * PAGE_MARGIN) as string[];
   doc.text(basisLines, PAGE_MARGIN, bottom + 6);
 
-  if (d.overlap.length) districtOverlap(doc, d.overlap, bottom + 6 + 9 * basisLines.length + 14);
+  if (d.overlap) districtOverlap(doc, d.overlap, bottom + 6 + 9 * basisLines.length + 26);
 }
 
 /**
@@ -252,7 +254,8 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
  * each district with its share of the area's population. On the next page
  * if it doesn't fit.
  */
-function districtOverlap(doc: jsPDF, boxes: OverlapBox[], y: number): void {
+function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void {
+  const boxes = overlap.boxes;
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const gap = 8;
@@ -270,7 +273,12 @@ function districtOverlap(doc: jsPDF, boxes: OverlapBox[], y: number): void {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
-  doc.text("District share of the area's total population", PAGE_MARGIN, y + 2);
+  doc.text(
+    overlap.basis === "blocks"
+      ? `District share of the area's total population (${overlap.year ?? 2020} Census, Census Blocks)`
+      : "District share of the area's total population (ACS, Census Tracts)",
+    PAGE_MARGIN, y + 2,
+  );
   y += 16;
 
   const drawRow = (row: OverlapBox[], boxW: number) => {
@@ -281,7 +289,7 @@ function districtOverlap(doc: jsPDF, boxes: OverlapBox[], y: number): void {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8);
       doc.setTextColor(...INK);
-      doc.text(b.title, left, y);
+      doc.text(b.title, left + boxW / 2, y, { align: "center" });
       autoTable(doc, {
         startY: y + 4,
         margin: { left, right: pageW - left - boxW, bottom: PAGE_MARGIN + 14 },

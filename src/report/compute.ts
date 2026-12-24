@@ -295,17 +295,28 @@ function display(v: unknown): string {
 // ── Demographics ─────────────────────────────────────────────────────────────
 
 export type DemoRow = { label: string; value: string; pct?: string; indent: number };
-export type DemoSection = { title: string; ofLabel?: string; basis?: string; column: 0 | 1; rows: DemoRow[] };
+export type DemoSection = {
+  title: string; ofLabel?: string; basis?: string; head?: string; column: 0 | 1; rows: DemoRow[];
+  /** Rows below this many people were left out */
+  minCount?: number;
+};
 export type Demographics = {
   acsYear: number;
   /** Tracts that overlap the area */
   tracts: number;
   sections: DemoSection[];
   /** Overlapping districts by type, with their share of the area's population */
-  overlap: OverlapBox[];
+  overlap: DistrictOverlap | null;
 };
 
 export type OverlapBox = { title: string; rows: { label: string; pct: string }[] };
+export type DistrictOverlap = {
+  /** Census blocks (2020 counts) or, without that table, ACS tracts */
+  basis: "blocks" | "tracts";
+  /** The census year of the block counts */
+  year?: number;
+  boxes: OverlapBox[];
+};
 
 /** District types for District Overlap, in page order; the first four have elected officials */
 const OVERLAP_TYPES: { id: string; title: string }[] = [
@@ -372,8 +383,10 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
   const total = (vars: string[]) => vars.reduce((t, v) => t + (sums.get(v) ?? 0), 0);
   const sections: DemoSection[] = STAT_SECTIONS.map((s) => {
     const base = s.of ? total(s.of) : 0;
-    const rows: DemoRow[] = [];
+    let rows: (DemoRow & { n: number })[] = [];
     for (const row of s.rows) {
+      // Counts the stats file doesn't have (fetched before the row was added) aren't shown as 0
+      if (!row.vars.every((v) => col.has(v))) continue;
       const n = Math.round(total(row.vars));
       if (s.minCount && n < s.minCount) continue;
       rows.push({
@@ -381,9 +394,15 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
         value: n.toLocaleString("en-US"),
         pct: !s.of ? undefined : row.noPct ? "" : base > 0 ? percent(total(row.vars) / base) : "–",
         indent: row.indent ?? 0,
+        n,
       });
     }
-    return { title: s.title, ofLabel: s.ofLabel, basis: s.basis, column: s.column ?? 0, rows };
+    if (s.sortDesc) rows.sort((a, b) => b.n - a.n);
+    if (s.top) rows = rows.slice(0, s.top);
+    return {
+      title: s.title, ofLabel: s.ofLabel, basis: s.basis, head: s.head, column: s.column ?? 0, minCount: s.minCount,
+      rows: rows.map(({ n: _n, ...r }) => r),
+    };
   });
 
   // Median income: tracts mostly in the area, or the one most in it if none is
@@ -395,7 +414,7 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
     title: "Income",
     column: 0,
     rows: [{
-      label: `Median household income (median of ${used.length} tract${used.length === 1 ? "" : "s"})`,
+      label: "Median household income",
       value: income == null ? "–" : `$${Math.round(income).toLocaleString("en-US")}`,
       indent: 0,
     }],
@@ -404,43 +423,99 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
   return { acsYear: stats.acs_year, tracts: count, sections, overlap: await districtOverlap(area, pieces) };
 }
 
+type BlockDistricts = {
+  year: number;
+  types: string[];
+  names: Record<string, string[]>;
+  /** Each block's inside point × 1e5, people, and index into names per type (-1: none) */
+  x: number[];
+  y: number[];
+  pop: number[];
+  d: Record<string, number[]>;
+};
+let blocksPromise: Promise<BlockDistricts | null> | undefined;
+
+type Shares = Map<string, Map<string, number>>;
+
 /**
- * For each district type, the districts the area's people live in: each
- * tract piece's people are split among districts by the share of the piece
- * inside each one.
+ * For each district type, the districts the area's people live in, with
+ * their share of them. From the 2020 census blocks whose inside point is in
+ * the area, when that table is there; otherwise from the tract pieces, each
+ * one's people split among districts by the share of the piece inside each.
  */
-async function districtOverlap(area: Area, pieces: { piece: Area; pop: number }[]): Promise<OverlapBox[]> {
-  const total = pieces.reduce((t, p) => t + p.pop, 0);
-  if (total <= 0) return [];
+async function districtOverlap(area: Area, pieces: { piece: Area; pop: number }[]): Promise<DistrictOverlap | null> {
   officialsPromise ??= fetch(dataUrl("data/district-officials.json"))
     .then((r) => (r.ok ? (r.json() as Promise<Officials>) : {}))
     .catch(() => ({}));
-  const officials = await officialsPromise;
-  const boxes = await Promise.all(OVERLAP_TYPES.map(async ({ id, title }): Promise<OverlapBox | null> => {
+  blocksPromise ??= fetch(dataUrl("data/census/block-districts.json"))
+    .then((r) => (r.ok ? (r.json() as Promise<BlockDistricts>) : null))
+    .catch(() => null);
+  const [officials, blocks] = await Promise.all([officialsPromise, blocksPromise]);
+
+  let shares = blocks ? sharesFromBlocks(area, blocks) : null;
+  const basis = shares ? "blocks" : "tracts";
+  shares ??= await sharesFromTracts(area, pieces);
+  if (!shares) return null;
+
+  const boxes: OverlapBox[] = [];
+  for (const { id, title } of OVERLAP_TYPES) {
+    const found = [...(shares.get(id) ?? [])]
+      .filter(([, share]) => share >= OVERLAP_MIN_SHARE)
+      .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
+    if (!found.length) continue;
+    boxes.push({
+      title,
+      rows: found.map(([name, share]) => {
+        const who = officials[id]?.[name]?.name;
+        return { label: who ? `${name}  ${who}` : name, pct: share >= 0.995 ? "100%" : `${Math.max(1, Math.round(share * 100))}%` };
+      }),
+    });
+  }
+  return boxes.length ? { basis, year: blocks?.year, boxes } : null;
+}
+
+function sharesFromBlocks(area: Area, b: BlockDistricts): Shares | null {
+  const counts = new Map<string, Map<number, number>>(b.types.map((t) => [t, new Map()]));
+  let total = 0;
+  for (let i = 0; i < b.pop.length; i++) {
+    const pt: Pt = [b.x[i] / 1e5, b.y[i] / 1e5];
+    if (!pointInArea(pt, area)) continue;
+    total += b.pop[i];
+    for (const t of b.types) {
+      const k = b.d[t][i];
+      const m = counts.get(t)!;
+      m.set(k, (m.get(k) ?? 0) + b.pop[i]);
+    }
+  }
+  // A drawn area too small to hold a block's inside point: fall back to tracts
+  if (total <= 0) return null;
+  const shares: Shares = new Map();
+  for (const [t, m] of counts) {
+    shares.set(t, new Map([...m].filter(([k]) => k >= 0).map(([k, n]) => [b.names[t][k], n / total])));
+  }
+  return shares;
+}
+
+async function sharesFromTracts(area: Area, pieces: { piece: Area; pop: number }[]): Promise<Shares | null> {
+  const total = pieces.reduce((t, p) => t + p.pop, 0);
+  if (total <= 0) return null;
+  const shares: Shares = new Map();
+  await Promise.all(OVERLAP_TYPES.map(async ({ id }) => {
     const def = DISTRICTS.find((d) => d.id === id);
-    if (!def) return null;
-    const fc = await loadGeoJSON(def.source).catch(() => null);
-    if (!fc) return null;
-    const found: { name: string; share: number }[] = [];
+    const fc = def ? await loadGeoJSON(def.source).catch(() => null) : null;
+    if (!fc) return;
+    const m = new Map<string, number>();
     for (const f of fc.features) {
       if (!isPolygon(f.geometry)) continue;
       const box = featureBBox(f);
       if (!bboxesTouch(box, area.bbox)) continue;
       let pop = 0;
       for (const p of pieces) if (p.pop > 0) pop += p.pop * shareInside(p.piece, f.geometry, box);
-      if (pop / total >= OVERLAP_MIN_SHARE) found.push({ name: String(f.properties?.["nameCol"] ?? ""), share: pop / total });
+      if (pop > 0) m.set(String(f.properties?.["nameCol"] ?? ""), pop / total);
     }
-    if (!found.length) return null;
-    found.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
-    return {
-      title,
-      rows: found.map(({ name, share }) => {
-        const who = officials[id]?.[name]?.name;
-        return { label: who ? `${name}  ${who}` : name, pct: share >= 0.995 ? "100%" : `${Math.max(1, Math.round(share * 100))}%` };
-      }),
-    };
+    shares.set(id, m);
   }));
-  return boxes.filter((b): b is OverlapBox => b !== null);
+  return shares;
 }
 
 function percent(x: number): string {

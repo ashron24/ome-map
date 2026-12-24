@@ -4,6 +4,8 @@
  * which fetches every variable named here into tract-stats.json.
  */
 
+import { BIRTH_COUNTRIES } from "./birthCountries.ts";
+
 export type StatRow = {
   label: string;
   /** Census variables summed for the estimate */
@@ -25,6 +27,12 @@ export type StatSection = {
   rows: StatRow[];
   /** Rows with fewer people than this in the area are left out */
   minCount?: number;
+  /** Rows by their total, largest first */
+  sortDesc?: boolean;
+  /** Only this many rows (after sorting) */
+  top?: number;
+  /** Label over the table's first column; such a table gets its own header row */
+  head?: string;
   /** 1 for the right-hand column of the page (default left) */
   column?: 0 | 1;
 };
@@ -33,7 +41,7 @@ const r = (label: string, v: string | string[], indent = 0): StatRow =>
   ({ label, vars: Array.isArray(v) ? v : [v], indent });
 
 /** Detailed Hispanic and Asian groups with fewer people in the area are left out */
-const SUBGROUP_MIN = 1000;
+const SUBGROUP_MIN = 700;
 
 /** B01001 (sex by age) cells, men and women: ages are cells 3–6 (under 18) and 20–25 (65 and over) for men, 24 later for women */
 const ageCells = (from: number, to: number) =>
@@ -70,11 +78,25 @@ export const STAT_SECTIONS: StatSection[] = [
     ],
   },
   {
+    title: "Foreign Born by Country of Birth",
+    column: 1,
+    head: "Foreign Born Country",
+    of: ["B05002_013E"],
+    ofLabel: "% of foreign born",
+    basis: "countries of birth (of the foreign-born population)",
+    minCount: 1,
+    sortDesc: true,
+    top: 7,
+    rows: BIRTH_COUNTRIES.map(([v, label]) => r(label, v)),
+  },
+  {
     title: "Hispanic or Latino by Origin",
     column: 1,
+    head: "Latino Subgroups",
+    sortDesc: true,
     of: ["B03001_003E"],
     ofLabel: "% of Hispanic or Latino",
-    basis: "Hispanic origins (of the Hispanic or Latino population)",
+    basis: "Latino subgroups (of the Hispanic or Latino population)",
     minCount: SUBGROUP_MIN,
     rows: [
       r("Mexican", "B03001_004E"),
@@ -104,9 +126,11 @@ export const STAT_SECTIONS: StatSection[] = [
     // Numbers are the 2024 release's, which added Afghan under Central Asian.
     title: "Asian by Detailed Group",
     column: 1,
+    head: "Asian Subgroups",
+    sortDesc: true,
     of: ["B02015_001E"],
     ofLabel: "% of Asian (alone)",
-    basis: "Asian groups (of the Asian alone population)",
+    basis: "Asian subgroups (of the Asian alone population)",
     minCount: SUBGROUP_MIN,
     rows: [
       r("Chinese, except Taiwanese", "B02015_002E"),
@@ -148,7 +172,8 @@ export const STAT_SECTIONS: StatSection[] = [
     ofLabel: "% of population",
     rows: [
       r("Foreign born", "B05002_013E"),
-      r("Not a U.S. citizen", "B05001_006E"),
+      r("Naturalized citizen", "B05001_005E", 1),
+      r("Not a U.S. citizen", "B05001_006E", 1),
     ],
   },
   {

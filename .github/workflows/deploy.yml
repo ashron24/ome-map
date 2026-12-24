@@ -81,6 +81,7 @@ jobs:
           npm run data:census || echo "[deploy] census skipped"
           npm run data:census-bg || echo "[deploy] census block groups skipped"
           npm run data:census-stats || echo "[deploy] census stats skipped"
+          npm run data:block-districts || echo "[deploy] block districts skipped"
           npm run data:dycd || echo "[deploy] dycd skipped"
           npm run data:sbs || echo "[deploy] sbs skipped"
           npm run data:cbos || echo "[deploy] cbos skipped"
