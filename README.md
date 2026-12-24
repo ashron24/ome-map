@@ -164,7 +164,7 @@ Each ETL is idempotent — running it overwrites the corresponding files under `
 | Command | What it writes |
 |---|---|
 | `npm run data:boundaries` | `boundaries/{id}.geojson`, split from `nyc-geography-crosswalks`' `all_boundaries.geojson` |
-| `npm run data:boundaries:direct` | Same, fetched from NYC Planning ArcGIS (no crosswalks repo needed). Pages through each service until it has every feature, since ArcGIS cuts off responses with large shapes (Police Precincts otherwise comes back without the 123rd) |
+| `npm run data:boundaries:direct` | Same, fetched from NYC Planning ArcGIS (no crosswalks repo needed). Pages through each service until it has every feature, since ArcGIS cuts off responses with large shapes (Police Precincts otherwise comes back without the 123rd), and rebuilds each shape's parts from how its rings nest, since ArcGIS sometimes returns a district with islands as one polygon whose extra rings read as holes (blocks on those parts then fell in no district in District Overlap) |
 | `npm run data:dsny` | `boundaries/dsny.geojson` — Sanitation Districts (NYC Open Data `i6mn-amj2`) |
 | `npm run data:pois` | `pois/*.geojson` — schools, day care, libraries, hospitals, cultural, parks, gardens, bike routes, subways, buses, LinkNYC, restrooms |
 | `npm run data:dycd` | `pois/dycd-sites.geojson` (`ebkm-iyma`) |

@@ -157,6 +157,62 @@ const BOUNDARIES: BoundaryDef[] = [
 // DSNY sanitation districts are not currently available via the Planning ArcGIS
 // service or NYC Open Data GeoJSON API; skipped until a working source is found.
 
+type Ring = [number, number][];
+
+function inRing([x, y]: [number, number], ring: Ring): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function ringArea(ring: Ring): number {
+  let s = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  return Math.abs(s / 2);
+}
+
+/**
+ * Rebuilds polygon parts from how their rings nest. ArcGIS sometimes returns a
+ * district with islands as one Polygon whose extra rings are the islands, which
+ * reads as holes: points on those islands then fall in no district. A ring
+ * inside an even number of others is an outer ring; one inside an odd number
+ * is a hole in the smallest outer ring around it.
+ */
+function normalizeGeometry(g: unknown): unknown {
+  const geom = g as { type?: string; coordinates?: unknown } | null;
+  if (!geom || (geom.type !== "Polygon" && geom.type !== "MultiPolygon")) return g;
+  const rings = (geom.type === "Polygon" ? [geom.coordinates as Ring[]] : (geom.coordinates as Ring[][])).flat();
+  if (rings.length < 2) return g;
+  const sorted = rings.map((ring) => ({ ring, area: ringArea(ring) })).sort((a, b) => b.area - a.area);
+  const parts: { outer: Ring; area: number; holes: Ring[] }[] = [];
+  const placed: { ring: Ring; depth: number; part?: (typeof parts)[number] }[] = [];
+  for (const r of sorted) {
+    // The innermost ring already placed that holds this one (rings go largest first)
+    let parent: (typeof placed)[number] | undefined;
+    for (let i = placed.length - 1; i >= 0; i--) {
+      if (inRing(r.ring[0], placed[i].ring)) {
+        parent = placed[i];
+        break;
+      }
+    }
+    const depth = parent ? parent.depth + 1 : 0;
+    if (depth % 2 === 0) {
+      const part = { outer: r.ring, area: r.area, holes: [] as Ring[] };
+      parts.push(part);
+      placed.push({ ring: r.ring, depth, part });
+    } else {
+      parent!.part!.holes.push(r.ring);
+      placed.push({ ring: r.ring, depth });
+    }
+  }
+  const polys = parts.map((p) => [p.outer, ...p.holes]);
+  return polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys };
+}
+
 /**
  * All features from a query URL. ArcGIS stops a response early when its
  * shapes are large (Police Precincts came back 77 of 78, missing the 123rd)
@@ -206,7 +262,7 @@ async function fetchBoundary(
         if (alt !== undefined && alt !== null && alt !== "")
           out.nameAlt = String(alt);
       }
-      return [{ type: "Feature" as const, properties: out, geometry: f.geometry }];
+      return [{ type: "Feature" as const, properties: out, geometry: normalizeGeometry(f.geometry) }];
     });
 
     const outFc: FeatureCollection = { type: "FeatureCollection", features: remapped };
