@@ -329,7 +329,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   function select(s: Selection) {
     selection = s;
     drawArea();
-    titleEl.textContent = s.name;
+    titleEl.textContent = `Data Summary: ${s.name}`;
     subEl.textContent = `${s.kind} · ${formatArea(s.area.area)}`;
     panel.hidden = false;
     void compute();
@@ -376,8 +376,8 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     for (const g of groups) {
       const det = document.createElement("details");
       det.className = "rp-group";
-      // Several layers: long lists start closed, so the counts read as a summary
-      det.open = g.rows.length > 0 && (groups.length === 1 || g.rows.length <= 5);
+      // Every layer starts closed, so the report opens as a summary of counts
+      det.open = false;
       const sum = document.createElement("summary");
       let sw: HTMLElement;
       if (g.icon) {
@@ -395,7 +395,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
       label.textContent = g.title;
       const count = document.createElement("span");
       count.className = "rp-count";
-      count.textContent = g.rows.length.toLocaleString("en-US");
+      count.textContent = g.badge ?? g.rows.length.toLocaleString("en-US");
       sum.append(sw, label, count);
       det.appendChild(sum);
       if (g.summary) det.appendChild(note(g.summary, "rp-summary"));
@@ -427,11 +427,14 @@ export function mountReport(deps: ReportDeps): ReportHandle {
       li.classList.add("rp-row-inline");
       li.append(name, val);
     } else {
-      const t = document.createElement("div");
-      t.className = "rp-row-title";
-      t.textContent = r.cells[0]?.[1] ?? "(unnamed)";
-      li.appendChild(t);
-      for (const [l, v] of r.cells.slice(1)) {
+      // A totals row is all fields; a feature's first field is its title
+      if (!g.totals) {
+        const t = document.createElement("div");
+        t.className = "rp-row-title";
+        t.textContent = r.cells[0]?.[1] ?? "(unnamed)";
+        li.appendChild(t);
+      }
+      for (const [l, v] of g.totals ? r.cells : r.cells.slice(1)) {
         const d = document.createElement("div");
         d.className = "rp-row-field";
         const b = document.createElement("span");
@@ -444,7 +447,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     if (zoomable) {
       li.classList.add("rp-zoomable");
       li.tabIndex = 0;
-      li.title = "Zoom to it";
+      li.title = g.totals ? "Zoom to these blocks" : "Zoom to it";
       const go = () => {
         if (r.point) map.flyTo({ center: r.point, zoom: Math.max(map.getZoom(), 16) });
         else if (r.bbox) fit(r.bbox);

@@ -35,6 +35,10 @@ export type ReportGroup = {
   kind: "district" | "poi" | "heatmap";
   /** One-line summary under the title, e.g. total door knocks */
   summary?: string;
+  /** One row of totals for the whole area, not a list of features */
+  totals?: boolean;
+  /** What the count badge shows, when not the number of rows */
+  badge?: string;
   rows: ReportRow[];
 };
 
@@ -162,16 +166,26 @@ async function poiGroup(
     if (inside) hits.push(f);
   }
 
-  // Events by date, everything else by name
   const props = (f: GeoJSON.Feature) => (f.properties ?? {}) as Record<string, unknown>;
+  // The same icon the layer menu shows
+  const icon = def.icon ?? def.iconByCategory?.icons[0]?.[1] ?? def.legend?.find((l) => l.icon)?.icon;
+  const base = { key: poiKey(def.id), title: def.label, color: def.color, icon, kind: "poi" as const };
+
+  // Canvass results are per census block: report the area's totals instead
+  if (def.graduated) {
+    const knocks = hits.reduce((t, f) => t + (Number(props(f)[def.graduated!.prop]) || 0), 0);
+    return {
+      ...base,
+      totals: true,
+      badge: hits.length ? `${knocks.toLocaleString("en-US")} knocks` : "0",
+      rows: hits.length ? [totalsRow(def, hits)] : [],
+    };
+  }
+
+  // Events by date, everything else by name
   const firstKey = def.popupFields[0]?.key;
   const sortKey = (f: GeoJSON.Feature) => String(props(f)["date_iso"] ?? props(f)[firstKey] ?? "");
-  if (def.graduated) {
-    const n = (f: GeoJSON.Feature) => Number(props(f)[def.graduated!.prop]) || 0;
-    hits.sort((a, b) => n(b) - n(a));
-  } else {
-    hits.sort((a, b) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }));
-  }
+  hits.sort((a, b) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }));
 
   let rows: ReportRow[] = hits.map((f) => ({
     cells: def.popupFields
@@ -198,17 +212,47 @@ async function poiGroup(
     rows = [...byText.values()];
   }
 
-  let summary: string | undefined;
-  if (def.graduated) {
-    const total = hits.reduce((t, f) => t + (Number(props(f)[def.graduated!.prop]) || 0), 0);
-    const label = def.popupFields.find((p) => p.key === def.graduated!.prop)?.label ?? def.graduated.prop;
-    summary = `${total.toLocaleString("en-US")} ${label.toLowerCase()} on ${hits.length.toLocaleString("en-US")} blocks`;
-  }
-  if (keep && fc.features.some((f) => !keep(props(f)))) summary = "Filtered as on the map";
+  const summary = keep && fc.features.some((f) => !keep(props(f))) ? "Filtered as on the map" : undefined;
+  return { ...base, summary, rows };
+}
 
-  // The same icon the layer menu shows
-  const icon = def.icon ?? def.iconByCategory?.icons[0]?.[1] ?? def.legend?.find((l) => l.icon)?.icon;
-  return { key: poiKey(def.id), title: def.label, color: def.color, icon, kind: "poi", summary, rows };
+/**
+ * The area's totals for a canvass results layer: number fields summed, the
+ * canvass dates as one range, other fields (neighborhood, borough) listed once
+ * each, busiest first, plus how many census blocks that is.
+ */
+function totalsRow(def: POIDef, hits: GeoJSON.Feature[]): ReportRow {
+  const props = (f: GeoJSON.Feature) => (f.properties ?? {}) as Record<string, unknown>;
+  const weight = (f: GeoJSON.Feature) => Number(props(f)[def.graduated!.prop]) || 0;
+  const cells: [string, string][] = [];
+  for (const { key, label } of def.popupFields) {
+    const values = hits.map((f) => props(f)[key]).filter((v) => v !== undefined && v !== null && v !== "");
+    if (!values.length) continue;
+    if (values.every((v) => typeof v === "number")) {
+      cells.push([label, (values as number[]).reduce((t, n) => t + n, 0).toLocaleString("en-US")]);
+    } else if (key === "dates") {
+      // "Sep 15, 2026" or "Dec 16, 2026 – Dec 20, 2026"
+      const days = values.flatMap((v) => String(v).split("–").map((d) => Date.parse(d.trim()))).filter(Number.isFinite);
+      if (!days.length) continue;
+      const fmt = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      const lo = Math.min(...days), hi = Math.max(...days);
+      cells.push([label, lo === hi ? fmt(lo) : `${fmt(lo)} – ${fmt(hi)}`]);
+    } else {
+      const byValue = new Map<string, number>();
+      for (const f of hits) {
+        const v = display(props(f)[key]);
+        if (v) byValue.set(v, (byValue.get(v) ?? 0) + weight(f));
+      }
+      cells.push([label, [...byValue].sort((a, b) => b[1] - a[1]).map(([v]) => v).join(", ")]);
+    }
+  }
+  cells.push(["Census Blocks", hits.length.toLocaleString("en-US")]);
+  const b: BBox = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const f of hits) {
+    const [w, s, e, n] = featureBBox(f);
+    b[0] = Math.min(b[0], w); b[1] = Math.min(b[1], s); b[2] = Math.max(b[2], e); b[3] = Math.max(b[3], n);
+  }
+  return { cells, bbox: b };
 }
 
 async function heatmapGroup(def: HeatmapDef, area: Area): Promise<ReportGroup> {
@@ -231,6 +275,7 @@ async function heatmapGroup(def: HeatmapDef, area: Area): Promise<ReportGroup> {
     color: "#E64A19",
     kind: "heatmap",
     summary: `${total.toLocaleString("en-US")} in the area`,
+    badge: total.toLocaleString("en-US"),
     rows,
   };
 }
