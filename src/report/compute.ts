@@ -176,6 +176,7 @@ async function poiGroup(
     const knocks = hits.reduce((t, f) => t + (Number(props(f)[def.graduated!.prop]) || 0), 0);
     return {
       ...base,
+      title: `${def.label} Canvass`, // "SNAP Canvass"
       totals: true,
       badge: hits.length ? `${knocks.toLocaleString("en-US")} knocks` : "0",
       rows: hits.length ? [totalsRow(def, hits)] : [],

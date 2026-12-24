@@ -132,7 +132,7 @@ const CANVASS_CAMPAIGNS = [
   ["snap", "SNAP", "#2E7D32"],
   ["rgb-turnout", "RGB Turnout", "#EF6C00"],
   ["talk-to-tenants", "Talk to Tenants", "#8E24AA"],
-  ["tax-the-rich", "Tax the Rich", "#AD1457"],
+  ["tax-the-rich", "Tax the Rich", "#0288D1"],
 ] as const;
 
 // Circle radius from door knocks: area ∝ count, growing as you zoom in. [zoom, base px, px per √knock]
@@ -365,6 +365,39 @@ export const POIS: POIDef[] = [
       { key: "tds_num", label: "TDS #" },
     ],
     attribution: { name: "NYCHA", href: "https://www.nyc.gov/site/nycha/index.page" },
+  },
+  {
+    id: "food-sites",
+    label: "Soup Kitchens & Food Pantries",
+    group: "facilities",
+    source: dataUrl("data/pois/food-sites.geojson"),
+    geomType: "point",
+    color: "#888888",
+    colorExpr: FOOD_COLOR_EXPR,
+    legend: FOOD_TYPE_COLORS.map(([label, color]) => ({
+      label,
+      color,
+      icon: FOOD_TYPE_ICONS.find(([type]) => type === label)?.[1],
+    })),
+    iconByCategory: { prop: "type", icons: FOOD_TYPE_ICONS },
+    // The thin ladle is ~40% larger than the cart and drawn on top, so the 88 soup
+    // kitchens stand out among ~500 pantries
+    iconSize: [
+      "interpolate", ["linear"], ["zoom"],
+      10, ["match", ["get", "type"], "Soup Kitchen", 1, 0.7],
+      13, ["match", ["get", "type"], "Soup Kitchen", 1.4, 1],
+      15, ["match", ["get", "type"], "Soup Kitchen", 2.1, 1.5],
+      18, ["match", ["get", "type"], "Soup Kitchen", 3.15, 2.25],
+    ] as unknown as ExpressionSpecification,
+    iconSortKey: ["match", ["get", "type"], "Soup Kitchen", 1, 0] as unknown as ExpressionSpecification,
+    popupFields: [
+      { key: "name", label: "Site" },
+      { key: "type", label: "Type" },
+      { key: "address", label: "Address" },
+      { key: "borough", label: "Borough" },
+      { key: "operator", label: "Operator" },
+    ],
+    attribution: FACDB,
   },
   {
     id: "cultural",
@@ -698,39 +731,6 @@ export const POIS: POIDef[] = [
       name: "NYC Open Data",
       href: "https://data.cityofnewyork.us/Social-Services/NYC-Community-Based-Organizations/i4kb-6ab6",
     },
-  },
-  {
-    id: "food-sites",
-    label: "Soup Kitchens & Food Pantries",
-    group: "sites",
-    source: dataUrl("data/pois/food-sites.geojson"),
-    geomType: "point",
-    color: "#888888",
-    colorExpr: FOOD_COLOR_EXPR,
-    legend: FOOD_TYPE_COLORS.map(([label, color]) => ({
-      label,
-      color,
-      icon: FOOD_TYPE_ICONS.find(([type]) => type === label)?.[1],
-    })),
-    iconByCategory: { prop: "type", icons: FOOD_TYPE_ICONS },
-    // The thin ladle is ~40% larger than the cart and drawn on top, so the 88 soup
-    // kitchens stand out among ~500 pantries
-    iconSize: [
-      "interpolate", ["linear"], ["zoom"],
-      10, ["match", ["get", "type"], "Soup Kitchen", 1, 0.7],
-      13, ["match", ["get", "type"], "Soup Kitchen", 1.4, 1],
-      15, ["match", ["get", "type"], "Soup Kitchen", 2.1, 1.5],
-      18, ["match", ["get", "type"], "Soup Kitchen", 3.15, 2.25],
-    ] as unknown as ExpressionSpecification,
-    iconSortKey: ["match", ["get", "type"], "Soup Kitchen", 1, 0] as unknown as ExpressionSpecification,
-    popupFields: [
-      { key: "name", label: "Site" },
-      { key: "type", label: "Type" },
-      { key: "address", label: "Address" },
-      { key: "borough", label: "Borough" },
-      { key: "operator", label: "Operator" },
-    ],
-    attribution: FACDB,
   },
 ];
 
