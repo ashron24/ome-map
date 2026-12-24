@@ -20,6 +20,9 @@ type Feature = {
 type FeatureCollection = {
   type: "FeatureCollection";
   features: Feature[];
+  /** ArcGIS: more features remain past this page */
+  exceededTransferLimit?: boolean;
+  properties?: { exceededTransferLimit?: boolean };
 };
 
 type BoundaryDef = {
@@ -154,17 +157,34 @@ const BOUNDARIES: BoundaryDef[] = [
 // DSNY sanitation districts are not currently available via the Planning ArcGIS
 // service or NYC Open Data GeoJSON API; skipped until a working source is found.
 
+/**
+ * All features from a query URL. ArcGIS stops a response early when its
+ * shapes are large (Police Precincts came back 77 of 78, missing the 123rd)
+ * and flags it with exceededTransferLimit; page on with resultOffset until
+ * it no longer does.
+ */
+async function fetchAll(url: string): Promise<FeatureCollection> {
+  const arcgis = url.startsWith(ARCGIS);
+  const features: Feature[] = [];
+  for (let page = 0; page < 100; page++) {
+    const pageUrl = arcgis ? `${url}&resultOffset=${features.length}` : url;
+    const res = await fetch(pageUrl);
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${pageUrl}`);
+    const fc = (await res.json()) as FeatureCollection;
+    if (!Array.isArray(fc.features)) throw new Error("response missing features array");
+    features.push(...fc.features);
+    const more = fc.exceededTransferLimit || fc.properties?.exceededTransferLimit;
+    if (!arcgis || !more || fc.features.length === 0) break;
+  }
+  return { type: "FeatureCollection", features };
+}
+
 async function fetchBoundary(
   def: BoundaryDef,
 ): Promise<{ id: string; count: number; bytes: number } | { id: string; error: string }> {
   const t0 = Date.now();
   try {
-    const res = await fetch(def.url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} from ${def.url}`);
-    const fc = (await res.json()) as FeatureCollection;
-
-    if (!Array.isArray(fc.features))
-      throw new Error("response missing features array");
+    const fc = await fetchAll(def.url);
 
     const remapped: Feature[] = fc.features.flatMap((f) => {
       if (!f.geometry) return [];
