@@ -25,7 +25,7 @@ const BLOCKS_URL = "https://data.cityofnewyork.us/resource/wmsu-5muw.geojson";
 const PL_URL = "https://api.census.gov/data/2020/dec/pl";
 const NYC_COUNTIES = ["005", "047", "061", "081", "085"];
 // Keep in step with OVERLAP_TYPES in src/report/compute.ts
-const TYPES = ["sa", "ss", "cc", "nycongress", "cd", "pp", "sd"];
+const TYPES = ["sa", "ss", "cc", "nycongress", "nta", "cd", "pp", "sd"];
 const PAGE = 5000;
 
 type Pt = [number, number];

@@ -324,6 +324,7 @@ const OVERLAP_TYPES: { id: string; title: string }[] = [
   { id: "cc", title: "Council" },
   { id: "ss", title: "Senate" },
   { id: "nycongress", title: "Congress" },
+  { id: "nta", title: "Neighborhood" },
   { id: "cd", title: "Community Board" },
   { id: "pp", title: "Police Precinct" },
   { id: "sd", title: "School District" },

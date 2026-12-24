@@ -281,8 +281,9 @@ function shareRows(available: number[], budget: number): number[] {
 }
 
 /**
- * District Overlap, below the demographics: a small table per district type
- * (Assembly, Council, Senate and Congress in one row, the rest in the next),
+ * District & Neighborhood Overlap, below the demographics: a small table per
+ * type (Assembly, Council, Senate and Congress in one row; Neighborhood,
+ * Community Board, Police Precinct and School District in the next),
  * each district with its share of the area's population. On the next page
  * if it doesn't fit.
  */
@@ -301,7 +302,7 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void 
     y = PAGE_MARGIN + 6;
   }
 
-  y = heading(doc, "District Overlap", y);
+  y = heading(doc, "District & Neighborhood Overlap", y);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
@@ -336,8 +337,7 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void 
     y = bottom + 14;
   };
   const width = pageW - 2 * PAGE_MARGIN;
-  // Same widths in both rows, so Community Board, Police Precinct and School
-  // District line up under Assembly, Council and Senate
+  // Same widths in both rows, so the second row's tables line up under the first's
   const boxW = (width - 3 * gap) / 4;
   drawRow(elected, boxW);
   drawRow(others, boxW, true);
