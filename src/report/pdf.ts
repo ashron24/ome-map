@@ -1,7 +1,7 @@
 /**
  * The area report as a formatted PDF: title, a picture of the area and a summary
  * of every layer on the first page, then each layer's rows as a table on its own
- * page (the canvass results share one). Loaded on first use, with
+ * page (the canvass results share one, and so do the code enforcement heatmaps). Loaded on first use, with
  * jsPDF and its table plugin.
  */
 import { jsPDF } from "jspdf";
@@ -107,26 +107,25 @@ export function buildPdf(input: PdfInput): Blob {
   doc.setTextColor(29, 78, 216);
   doc.textWithLink(shorten(input.link, 110), PAGE_MARGIN + 40, y, { url: input.link });
 
-  // ── each layer's rows: one layer per page, but the canvass results together on one ──
-  let onCanvassPage = false;
+  // ── each layer's rows: one layer per page, but some kinds share a page under a heading ──
+  let shared: string | undefined;
   for (const g of input.groups) {
     if (!g.rows.length) continue;
-    if (!g.totals || !onCanvassPage) {
+    const page = sharedPage(g);
+    if (!page || page !== shared) {
       doc.addPage();
       y = PAGE_MARGIN + 6;
-      if (g.totals) {
-        y = heading(doc, "Canvass Results", y) + 8;
-        onCanvassPage = true;
-      } else {
-        onCanvassPage = false;
-      }
+      if (page) y = heading(doc, page, y) + 8;
     }
+    shared = page;
     const count = g.badge ?? g.rows.length.toLocaleString("en-US");
     y = heading(doc, `${pdfText(g.title)}  (${count})`, y, g.color);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    const note = [g.summary, `Source: ${g.source}`].filter(Boolean).map((t) => pdfText(t!)).join(" · ");
+    // Heatmaps' summary only repeats the count in the heading
+    const summary = g.summary && !g.summary.startsWith(g.badge ?? "\u0000") ? g.summary : undefined;
+    const note = [summary, `Source: ${g.source}`].filter(Boolean).map((t) => pdfText(t!)).join(" · ");
     doc.text(note, PAGE_MARGIN, y + 2);
     y += 8;
 
@@ -150,8 +149,8 @@ export function buildPdf(input: PdfInput): Blob {
       head: [head],
       body,
       ...tableStyle(),
-      // A campaign's totals table is never split across pages
-      ...(g.totals ? { pageBreak: "avoid" as const } : {}),
+      // On a shared page, a layer's table moves to the next page rather than split
+      ...(page ? { pageBreak: "avoid" as const } : {}),
       columnStyles: g.totals ? { 0: { fontStyle: "bold", cellWidth: 110 } } : { 0: { fontStyle: "bold" } },
     });
     y = finalY(doc) + 22;
@@ -170,6 +169,13 @@ export function buildPdf(input: PdfInput): Blob {
     doc.text(`Page ${i} of ${pages}`, pageW - PAGE_MARGIN, pageH - PAGE_MARGIN + 16, { align: "right" });
   }
   return doc.output("blob");
+}
+
+/** Layers that share a page, under this heading: the canvass campaigns, and the code enforcement heatmaps */
+function sharedPage(g: ReportGroup): string | undefined {
+  if (g.totals) return "OME Canvass Results";
+  if (g.kind === "heatmap") return "Agency Code Enforcement";
+  return undefined;
 }
 
 /** A section heading with an optional color dot; returns the y below it */
