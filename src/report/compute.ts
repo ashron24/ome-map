@@ -10,6 +10,8 @@ import { POIS } from "../map/pois.ts";
 import type { POIDef } from "../map/pois.ts";
 import { HEATMAPS } from "../map/heatmaps.ts";
 import type { HeatmapDef } from "../map/heatmaps.ts";
+import { dataUrl } from "../util/url.ts";
+import { MEDIAN_INCOME_VAR, STAT_SECTIONS } from "./demographicVars.ts";
 import {
   bboxOf, bboxesTouch, geomArea, lineInArea, overlapArea, pointInArea,
 } from "./geometry.ts";
@@ -288,4 +290,104 @@ function display(v: unknown): string {
   if (v === undefined || v === null) return "";
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
   return String(v).trim();
+}
+
+// ── Demographics ─────────────────────────────────────────────────────────────
+
+export type DemoRow = { label: string; value: string; pct?: string; indent: number };
+export type DemoSection = { title: string; ofLabel?: string; basis?: string; column: 0 | 1; rows: DemoRow[] };
+export type Demographics = {
+  acsYear: number;
+  /** Tracts that overlap the area */
+  tracts: number;
+  sections: DemoSection[];
+};
+
+type TractStats = { acs_year: number; vars: string[]; tracts: Record<string, (number | null)[]> };
+
+// A tract counts toward the median income when at least half of it is in the area
+const INCOME_MIN_OWN_SHARE = 0.5;
+
+let statsPromise: Promise<TractStats> | undefined;
+
+/**
+ * ACS counts for the area: each tract's counts, weighted by the share of the
+ * tract inside the area, are added up. Median household income is the median
+ * of the tract medians (an area-wide median can't be made from them).
+ * Null when the census data isn't there or no tract overlaps the area.
+ */
+export async function buildDemographics(area: Area): Promise<Demographics | null> {
+  if (!statsPromise) {
+    statsPromise = fetch(dataUrl("data/census/tract-stats.json")).then((r) => {
+      if (!r.ok) throw new Error(`tract-stats.json: HTTP ${r.status}`);
+      return r.json() as Promise<TractStats>;
+    });
+    statsPromise.catch(() => (statsPromise = undefined));
+  }
+  const [stats, tracts] = await Promise.all([statsPromise, loadGeoJSON(dataUrl("data/census/tracts.geojson"))]);
+  const col = new Map(stats.vars.map((v, i) => [v, i]));
+
+  const sums = new Map<string, number>();
+  const incomes: { income: number; own: number }[] = [];
+  let count = 0;
+  for (const f of tracts.features) {
+    if (!isPolygon(f.geometry) || !bboxesTouch(featureBBox(f), area.bbox)) continue;
+    const values = stats.tracts[String(f.properties?.["geoid"] ?? "")];
+    if (!values) continue;
+    const overlap = overlapArea(f.geometry, area);
+    if (!overlap) continue;
+    const own = Math.min(1, overlap / geomArea(f.geometry));
+    if (own < 0.001) continue;
+    count++;
+    for (const [v, i] of col) sums.set(v, (sums.get(v) ?? 0) + (values[i] ?? 0) * own);
+    const income = values[col.get(MEDIAN_INCOME_VAR) ?? -1];
+    if (income != null) incomes.push({ income, own });
+  }
+  if (!count) return null;
+
+  const total = (vars: string[]) => vars.reduce((t, v) => t + (sums.get(v) ?? 0), 0);
+  const sections: DemoSection[] = STAT_SECTIONS.map((s) => {
+    const base = s.of ? total(s.of) : 0;
+    const rows: DemoRow[] = [];
+    for (const row of s.rows) {
+      const n = Math.round(total(row.vars));
+      if (s.minCount && n < s.minCount) continue;
+      rows.push({
+        label: row.label,
+        value: n.toLocaleString("en-US"),
+        pct: !s.of ? undefined : row.noPct ? "" : base > 0 ? percent(total(row.vars) / base) : "–",
+        indent: row.indent ?? 0,
+      });
+    }
+    return { title: s.title, ofLabel: s.ofLabel, basis: s.basis, column: s.column ?? 0, rows };
+  });
+
+  // Median income: tracts mostly in the area, or the one most in it if none is
+  const mostly = incomes.filter((t) => t.own >= INCOME_MIN_OWN_SHARE);
+  const used = mostly.length ? mostly : [...incomes].sort((a, b) => b.own - a.own).slice(0, 1);
+  const income = median(used.map((t) => t.income));
+  const at = sections.findIndex((s) => s.title === "Housing");
+  sections.splice(at < 0 ? sections.length : at, 0, {
+    title: "Income",
+    column: 0,
+    rows: [{
+      label: `Median household income (median of ${used.length} tract${used.length === 1 ? "" : "s"})`,
+      value: income == null ? "–" : `$${Math.round(income).toLocaleString("en-US")}`,
+      indent: 0,
+    }],
+  });
+
+  return { acsYear: stats.acs_year, tracts: count, sections };
+}
+
+function percent(x: number): string {
+  const p = x * 100;
+  return p > 0 && p < 0.1 ? "<0.1%" : `${p.toFixed(1)}%`;
+}
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }

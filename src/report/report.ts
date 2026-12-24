@@ -335,7 +335,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   function select(s: Selection) {
     selection = s;
     drawArea();
-    titleEl.textContent = `Data Summary: ${s.title}`;
+    titleEl.textContent = `${s.title}: Data Summary`;
     // The title already names the layer; a drawn area says so here
     subEl.textContent = s.skipLayer ? formatArea(s.area.area) : `${s.kind} · ${formatArea(s.area.area)}`;
     panel.hidden = false;
@@ -505,8 +505,14 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     pdfBtn.disabled = true;
     pdfBtn.textContent = "Making PDF…";
     try {
-      const [{ buildPdf }, mapImage] = await Promise.all([import("./pdf.ts"), snapshotArea(s)]);
+      const demographics = lib().then((l) => l.buildDemographics(s.area)).catch((err) => {
+        console.warn("[report] no demographics:", err);
+        return null;
+      });
+      const [{ buildPdf }, mapImage, logo, demo] = await Promise.all([import("./pdf.ts"), snapshotArea(s), loadLogo(), demographics]);
       const blob = buildPdf({
+        logo: logo ?? undefined,
+        demographics: demo ?? undefined,
         title: titleEl.textContent ?? s.name,
         subtitle: subEl.textContent ?? "",
         map: mapImage ?? undefined,
@@ -524,6 +530,23 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     } finally {
       pdfBtn.textContent = "Download PDF";
       pdfBtn.disabled = !groups.length;
+    }
+  }
+
+  /** The NYC Mayor's Office of Mass Engagement logo from the map's corner, as a data URL; null if it won't load */
+  async function loadLogo(): Promise<string | null> {
+    try {
+      const res = await fetch(dataUrl("logo.jpeg"));
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
     }
   }
 

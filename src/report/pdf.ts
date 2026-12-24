@@ -1,12 +1,12 @@
 /**
  * The area report as a formatted PDF: title, a picture of the area and a summary
- * of every layer on the first page, then each layer's rows as a table on its own
+ * of every layer on the first page, then the area's demographics, then each layer's rows as a table on its own
  * page (the canvass results share one, and so do the code enforcement heatmaps). Loaded on first use, with
  * jsPDF and its table plugin.
  */
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
-import type { ReportGroup } from "./compute.ts";
+import type { Demographics, ReportGroup } from "./compute.ts";
 
 export type PdfInput = {
   title: string;
@@ -14,6 +14,10 @@ export type PdfInput = {
   /** JPEG of the map around the area, with its pixel size */
   map?: { dataUrl: string; width: number; height: number };
   groups: ReportGroup[];
+  /** ACS counts for the area, on a page after the summary */
+  demographics?: Demographics;
+  /** The map's logo (square JPEG data URL), top right of page 1 */
+  logo?: string;
   /** Link back to the map view */
   link: string;
 };
@@ -24,6 +28,8 @@ const MUTED: [number, number, number] = [107, 114, 128];
 const RULE: [number, number, number] = [229, 231, 235];
 const HEAD_FILL: [number, number, number] = [243, 244, 246];
 const BRAND_RED: [number, number, number] = [232, 25, 0];
+/** Logo size on page 1, in points */
+const LOGO_PT = 60;
 
 export function buildPdf(input: PdfInput): Blob {
   const doc = new jsPDF({ unit: "pt", format: "letter" });
@@ -32,28 +38,31 @@ export function buildPdf(input: PdfInput): Blob {
   const width = pageW - 2 * PAGE_MARGIN;
   let y = PAGE_MARGIN;
 
-  // ── header ──
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(...BRAND_RED);
-  doc.text("OME MAP", PAGE_MARGIN, y + 4);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...MUTED);
-  doc.text(`Generated ${longDate(new Date())}`, pageW - PAGE_MARGIN, y + 4, { align: "right" });
-  y += 22;
+  // ── header: the title, with the logo (or the map's name if it didn't load) on the right ──
+  let headerBottom = y;
+  if (input.logo) {
+    doc.addImage(input.logo, "JPEG", pageW - PAGE_MARGIN - LOGO_PT, y - 4, LOGO_PT, LOGO_PT);
+    headerBottom = y - 4 + LOGO_PT + 12;
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...BRAND_RED);
+    doc.text("OME MAP", pageW - PAGE_MARGIN, y + 4, { align: "right" });
+  }
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
   doc.setTextColor(...INK);
-  const titleLines = doc.splitTextToSize(pdfText(input.title), width) as string[];
-  doc.text(titleLines, PAGE_MARGIN, y + 10);
-  y += 10 + 21 * (titleLines.length - 1) + 14;
+  // Clear of the logo
+  const titleLines = doc.splitTextToSize(pdfText(input.title), width - LOGO_PT - 16) as string[];
+  doc.text(titleLines, PAGE_MARGIN, y + 14);
+  y += 14 + 21 * (titleLines.length - 1) + 14;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(...MUTED);
   doc.text(pdfText(input.subtitle), PAGE_MARGIN, y + 4);
-  y += 16;
+  y = Math.max(y + 16, headerBottom);
 
   // ── map ──
   if (input.map) {
@@ -107,6 +116,9 @@ export function buildPdf(input: PdfInput): Blob {
   doc.setTextColor(29, 78, 216);
   doc.textWithLink(shorten(input.link, 110), PAGE_MARGIN + 40, y, { url: input.link });
 
+  // ── demographics of the area ──
+  if (input.demographics) demographicsPage(doc, input.demographics);
+
   // ── each layer's rows: one layer per page, but some kinds share a page under a heading ──
   let shared: string | undefined;
   for (const g of input.groups) {
@@ -156,6 +168,8 @@ export function buildPdf(input: PdfInput): Blob {
     y = finalY(doc) + 22;
   }
 
+  // Footer: the map, the title and when it was made, then the page number
+  const generated = `Generated ${longDate(new Date())}`;
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
@@ -165,10 +179,67 @@ export function buildPdf(input: PdfInput): Blob {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    doc.text(shorten(`OME MAP · ${pdfText(input.title)}`, 90), PAGE_MARGIN, pageH - PAGE_MARGIN + 16);
-    doc.text(`Page ${i} of ${pages}`, pageW - PAGE_MARGIN, pageH - PAGE_MARGIN + 16, { align: "right" });
+    doc.text(`OME MAP • ${shorten(pdfText(input.title), 60)} • ${generated} • Page ${i} of ${pages}`, PAGE_MARGIN, pageH - PAGE_MARGIN + 16);
   }
   return doc.output("blob");
+}
+
+/**
+ * The Demographics page, on one page: two columns of small tables, one per
+ * section, with no section headings; a note under them says what each
+ * percent is a share of.
+ */
+function demographicsPage(doc: jsPDF, d: Demographics): void {
+  const pageW = doc.internal.pageSize.getWidth();
+  const gap = 14;
+  const colW = (pageW - 2 * PAGE_MARGIN - gap) / 2;
+  doc.addPage();
+  let top = heading(doc, "Demographics", PAGE_MARGIN + 6);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED);
+  const note =
+    `American Community Survey ${d.acsYear - 4}–${d.acsYear} 5-year estimates for the ${d.tracts.toLocaleString("en-US")} census ` +
+    `tract${d.tracts === 1 ? "" : "s"} touching the area; a tract partly in the area counts by the share of its area inside. ` +
+    "Source: U.S. Census Bureau";
+  const lines = doc.splitTextToSize(note, pageW - 2 * PAGE_MARGIN) as string[];
+  doc.text(lines, PAGE_MARGIN, top + 2);
+  top += 10 * lines.length + 4;
+
+  let bottom = top;
+  for (const column of [0, 1] as const) {
+    const left = PAGE_MARGIN + column * (colW + gap);
+    let y = top;
+    d.sections.filter((s) => s.column === column).forEach((s, i) => {
+      autoTable(doc, {
+        startY: y,
+        margin: { left, right: pageW - left - colW, bottom: PAGE_MARGIN + 14 },
+        tableWidth: colW,
+        // One header row per column, not per section
+        head: i === 0 ? [["", "Total", "%"]] : undefined,
+        body: s.rows.map((r) => [pdfText(r.label), r.value, r.pct ?? ""]),
+        ...tableStyle(),
+        styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
+        columnStyles: { 1: { halign: "right", cellWidth: 58 }, 2: { halign: "right", cellWidth: 40 } },
+        didParseCell: (c) => {
+          if (c.section === "head" && c.column.index > 0) c.cell.styles.halign = "right";
+          if (c.section !== "body" || c.column.index !== 0) return;
+          const indent = s.rows[c.row.index].indent;
+          if (indent) c.cell.styles.cellPadding = { top: 2, bottom: 2, left: 4 + 10 * indent, right: 4 };
+        },
+      });
+      y = finalY(doc) + 6;
+    });
+    bottom = Math.max(bottom, y);
+  }
+
+  // What each percent is a share of
+  const bases = d.sections.flatMap((s) => (s.basis ? [s.basis] : []));
+  const basis = "Percents are of the population" + (bases.length ? `, except ${listOf(bases)}` : "") + ".";
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.setTextColor(...MUTED);
+  doc.text(doc.splitTextToSize(basis, pageW - 2 * PAGE_MARGIN) as string[], PAGE_MARGIN, bottom + 6);
 }
 
 /** Layers that share a page, under this heading: the canvass campaigns, and the code enforcement heatmaps */
@@ -226,6 +297,11 @@ function rgb(hex: string): [number, number, number] {
  */
 function pdfText(s: string): string {
   return s.replace(/[^\x20-\x7E -ÿ–—‘’“”•…]/g, "?");
+}
+
+/** "a", "a and b", "a, b and c" */
+function listOf(xs: string[]): string {
+  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
 
 function shorten(s: string, n: number): string {
