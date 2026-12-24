@@ -999,13 +999,16 @@ html, body {
 
 .rp-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid #eee;
+  padding: 8px 12px 10px;
+  border-top: 1px solid #eee;
 }
 
 .rp-tools button {
-  padding: 4px 10px;
+  flex: 1;
+  white-space: nowrap;
+  padding: 4px 6px;
   border: 1px solid #c7d2fe;
   border-radius: 4px;
   background: #f5f7ff;
@@ -1025,8 +1028,11 @@ html, body {
 }
 
 .rp-body {
+  flex: 1;
   overflow-y: auto;
   padding: 4px 12px 10px;
+  border-top: 1px solid #eee;
+  margin-top: 8px;
 }
 
 .rp-note {

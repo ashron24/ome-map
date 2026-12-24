@@ -19,7 +19,7 @@ export { areaFromRing, makeArea, pointInGeom } from "./geometry.ts";
 export type { Area, AreaGeom, BBox, Pt } from "./geometry.ts";
 
 export type ReportRow = {
-  /** [label, value] pairs, as in the layer's popup; the first is the row's title */
+  /** [label, value] pairs, as in the layer's popup (values may be empty); the first is the row's title */
   cells: [string, string][];
   /** Where to zoom when the row is clicked */
   point?: Pt;
@@ -39,6 +39,8 @@ export type ReportGroup = {
   totals?: boolean;
   /** What the count badge shows, when not the number of rows */
   badge?: string;
+  /** Who publishes the layer's data */
+  source: string;
   rows: ReportRow[];
 };
 
@@ -128,6 +130,7 @@ async function districtGroup(def: DistrictDef, area: Area): Promise<ReportGroup>
     title: def.label,
     color: def.color,
     kind: "district",
+    source: def.attribution.name,
     rows: found.map((d) => ({
       cells: [
         ["Name", d.name],
@@ -169,7 +172,7 @@ async function poiGroup(
   const props = (f: GeoJSON.Feature) => (f.properties ?? {}) as Record<string, unknown>;
   // The same icon the layer menu shows
   const icon = def.icon ?? def.iconByCategory?.icons[0]?.[1] ?? def.legend?.find((l) => l.icon)?.icon;
-  const base = { key: poiKey(def.id), title: def.label, color: def.color, icon, kind: "poi" as const };
+  const base = { key: poiKey(def.id), title: def.label, color: def.color, icon, kind: "poi" as const, source: def.attribution.name };
 
   // Canvass results are per census block: report the area's totals instead
   if (def.graduated) {
@@ -188,10 +191,9 @@ async function poiGroup(
   const sortKey = (f: GeoJSON.Feature) => String(props(f)["date_iso"] ?? props(f)[firstKey] ?? "");
   hits.sort((a, b) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }));
 
+  // Every field, empty ones too, so the CSV and PDF columns follow the popup's order
   let rows: ReportRow[] = hits.map((f) => ({
-    cells: def.popupFields
-      .map(({ key, label }): [string, string] => [label, display(props(f)[key])])
-      .filter(([, v]) => v !== ""),
+    cells: def.popupFields.map(({ key, label }): [string, string] => [label, display(props(f)[key])]),
     ...(f.geometry!.type === "Point" ? { point: f.geometry!.coordinates as Pt } : { bbox: featureBBox(f) }),
   }));
 
@@ -275,6 +277,7 @@ async function heatmapGroup(def: HeatmapDef, area: Area): Promise<ReportGroup> {
     title: def.label,
     color: "#E64A19",
     kind: "heatmap",
+    source: def.attribution.name,
     summary: `${total.toLocaleString("en-US")} in the area`,
     badge: total.toLocaleString("en-US"),
     rows,

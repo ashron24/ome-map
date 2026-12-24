@@ -1,0 +1,232 @@
+/**
+ * The area report as a formatted PDF: title, a picture of the area and a summary
+ * of every layer on the first page, then each layer's rows as a table on its own
+ * page (the canvass results share one). Loaded on first use, with
+ * jsPDF and its table plugin.
+ */
+import { jsPDF } from "jspdf";
+import { autoTable } from "jspdf-autotable";
+import type { ReportGroup } from "./compute.ts";
+
+export type PdfInput = {
+  title: string;
+  subtitle: string;
+  /** JPEG of the map around the area, with its pixel size */
+  map?: { dataUrl: string; width: number; height: number };
+  groups: ReportGroup[];
+  /** Link back to the map view */
+  link: string;
+};
+
+const PAGE_MARGIN = 40; // pt
+const INK: [number, number, number] = [17, 24, 39];
+const MUTED: [number, number, number] = [107, 114, 128];
+const RULE: [number, number, number] = [229, 231, 235];
+const HEAD_FILL: [number, number, number] = [243, 244, 246];
+const BRAND_RED: [number, number, number] = [232, 25, 0];
+
+export function buildPdf(input: PdfInput): Blob {
+  const doc = new jsPDF({ unit: "pt", format: "letter" });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const width = pageW - 2 * PAGE_MARGIN;
+  let y = PAGE_MARGIN;
+
+  // ── header ──
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(...BRAND_RED);
+  doc.text("OME MAP", PAGE_MARGIN, y + 4);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...MUTED);
+  doc.text(`Generated ${longDate(new Date())}`, pageW - PAGE_MARGIN, y + 4, { align: "right" });
+  y += 22;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(18);
+  doc.setTextColor(...INK);
+  const titleLines = doc.splitTextToSize(pdfText(input.title), width) as string[];
+  doc.text(titleLines, PAGE_MARGIN, y + 10);
+  y += 10 + 21 * (titleLines.length - 1) + 14;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...MUTED);
+  doc.text(pdfText(input.subtitle), PAGE_MARGIN, y + 4);
+  y += 16;
+
+  // ── map ──
+  if (input.map) {
+    const h = Math.min(300, (width * input.map.height) / input.map.width);
+    const w = (h * input.map.width) / input.map.height;
+    const x = PAGE_MARGIN + (width - w) / 2;
+    doc.addImage(input.map.dataUrl, "JPEG", x, y, w, h);
+    doc.setDrawColor(...RULE);
+    doc.setLineWidth(0.75);
+    doc.rect(x, y, w, h);
+    y += h + 18;
+  }
+
+  // ── summary of every layer ──
+  y = heading(doc, "Summary", y);
+  autoTable(doc, {
+    startY: y,
+    margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: PAGE_MARGIN + 14 },
+    head: [["Layer", "In this area", "Notes"]],
+    body: input.groups.map((g) => [
+      pdfText(g.title),
+      g.badge ?? g.rows.length.toLocaleString("en-US"),
+      // Heatmaps' summary just repeats their count
+      pdfText(g.summary && !g.summary.startsWith(g.badge ?? "\u0000") ? g.summary : ""),
+    ]),
+    ...tableStyle(),
+    columnStyles: { 1: { halign: "right", cellWidth: 90 }, 2: { cellWidth: 170 } },
+    didDrawCell: (d) => {
+      // The layer's color, as in the panel
+      if (d.section === "body" && d.column.index === 0) {
+        const g = input.groups[d.row.index];
+        doc.setFillColor(...rgb(g.color));
+        doc.circle(d.cell.x + 6, d.cell.y + d.cell.height / 2, 2.6, "F");
+      }
+    },
+    didParseCell: (d) => {
+      if (d.section === "body" && d.column.index === 0) d.cell.styles.cellPadding = { top: 4, bottom: 4, left: 14, right: 5 };
+    },
+  });
+  y = finalY(doc) + 22;
+
+  // ── link back to the map, under the summary ──
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED);
+  if (y > pageH - PAGE_MARGIN - 30) {
+    doc.addPage();
+    y = PAGE_MARGIN;
+  }
+  doc.text("Map view:", PAGE_MARGIN, y);
+  doc.setTextColor(29, 78, 216);
+  doc.textWithLink(shorten(input.link, 110), PAGE_MARGIN + 40, y, { url: input.link });
+
+  // ── each layer's rows: one layer per page, but the canvass results together on one ──
+  let onCanvassPage = false;
+  for (const g of input.groups) {
+    if (!g.rows.length) continue;
+    if (!g.totals || !onCanvassPage) {
+      doc.addPage();
+      y = PAGE_MARGIN + 6;
+      if (g.totals) {
+        y = heading(doc, "Canvass Results", y) + 8;
+        onCanvassPage = true;
+      } else {
+        onCanvassPage = false;
+      }
+    }
+    const count = g.badge ?? g.rows.length.toLocaleString("en-US");
+    y = heading(doc, `${pdfText(g.title)}  (${count})`, y, g.color);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED);
+    const note = [g.summary, `Source: ${g.source}`].filter(Boolean).map((t) => pdfText(t!)).join(" · ");
+    doc.text(note, PAGE_MARGIN, y + 2);
+    y += 8;
+
+    let head: string[];
+    let body: string[][];
+    if (g.totals) {
+      head = ["", "Total for the area"];
+      body = g.rows[0].cells.map(([l, v]) => [pdfText(l), pdfText(v)]);
+    } else {
+      head = [];
+      for (const r of g.rows) for (const [l] of r.cells) if (!head.includes(l)) head.push(l);
+      body = g.rows.map((r) => {
+        const m = new Map(r.cells);
+        return head.map((l) => pdfText(m.get(l) ?? ""));
+      });
+      head = head.map(pdfText);
+    }
+    autoTable(doc, {
+      startY: y,
+      margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: PAGE_MARGIN + 14 },
+      head: [head],
+      body,
+      ...tableStyle(),
+      // A campaign's totals table is never split across pages
+      ...(g.totals ? { pageBreak: "avoid" as const } : {}),
+      columnStyles: g.totals ? { 0: { fontStyle: "bold", cellWidth: 110 } } : { 0: { fontStyle: "bold" } },
+    });
+    y = finalY(doc) + 22;
+  }
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(...RULE);
+    doc.setLineWidth(0.5);
+    doc.line(PAGE_MARGIN, pageH - PAGE_MARGIN + 4, pageW - PAGE_MARGIN, pageH - PAGE_MARGIN + 4);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED);
+    doc.text(shorten(`OME MAP · ${pdfText(input.title)}`, 90), PAGE_MARGIN, pageH - PAGE_MARGIN + 16);
+    doc.text(`Page ${i} of ${pages}`, pageW - PAGE_MARGIN, pageH - PAGE_MARGIN + 16, { align: "right" });
+  }
+  return doc.output("blob");
+}
+
+/** A section heading with an optional color dot; returns the y below it */
+function heading(doc: jsPDF, text: string, y: number, color?: string): number {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.setTextColor(...INK);
+  let x = PAGE_MARGIN;
+  if (color) {
+    doc.setFillColor(...rgb(color));
+    doc.circle(x + 4, y - 4, 4, "F");
+    x += 13;
+  }
+  doc.text(text, x, y);
+  return y + 12;
+}
+
+function tableStyle() {
+  return {
+    theme: "grid" as const,
+    styles: {
+      font: "helvetica",
+      fontSize: 8,
+      cellPadding: 4,
+      textColor: INK,
+      lineColor: RULE,
+      lineWidth: 0.5,
+      overflow: "linebreak" as const,
+      valign: "top" as const,
+    },
+    headStyles: { fillColor: HEAD_FILL, textColor: INK, fontStyle: "bold" as const },
+  };
+}
+
+function finalY(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+}
+
+function rgb(hex: string): [number, number, number] {
+  const m = hex.replace("#", "").match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [136, 136, 136];
+}
+
+/**
+ * The PDF's built-in Helvetica only has Western European characters: keep
+ * those (accents, dashes, curly quotes) and put "?" for the rest, which would
+ * otherwise come out as garbage.
+ */
+function pdfText(s: string): string {
+  return s.replace(/[^\x20-\x7E -ÿ–—‘’“”•…]/g, "?");
+}
+
+function shorten(s: string, n: number): string {
+  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+}
+
+function longDate(d: Date): string {
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) +
+    ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}

@@ -30,7 +30,8 @@ export type ReportHandle = {
   control: IControl;
 };
 
-type Selection = { name: string; kind: string; geom: AreaGeom; area: Area; skipLayer?: string };
+/** name: the feature's (for file names); title: layer and feature, e.g. "Community Board BK 14" */
+type Selection = { name: string; title: string; kind: string; geom: AreaGeom; area: Area; skipLayer?: string };
 
 const AREA_SRC = "report-area";
 const DRAW_SRC = "report-draw";
@@ -115,12 +116,14 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   subEl.className = "rp-sub";
   const tools = document.createElement("div");
   tools.className = "rp-tools";
+  const pdfBtn = textButton("Download PDF", () => void downloadPdf());
   const csvBtn = textButton("Download CSV", () => downloadCsv());
   const zoomBtn = textButton("Zoom to area", () => selection && fit(bboxOfGeom(selection.geom)));
-  tools.append(csvBtn, zoomBtn);
+  tools.append(pdfBtn, csvBtn, zoomBtn);
   const body = document.createElement("div");
   body.className = "rp-body";
-  panel.append(head, subEl, tools, body);
+  // Downloads and zoom sit under the list, at the bottom of the panel
+  panel.append(head, subEl, body, tools);
   document.body.appendChild(panel);
 
   // ── map layers for the selected area and the drawing ──────────────────────
@@ -286,8 +289,10 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     const f = containing.find((x) => String(x.properties?.[nameKey] ?? "") === name) ?? containing[0];
     if (!f) return;
     const geom = f.geometry as AreaGeom;
+    const layerName = singular((district?.label ?? poi!.label).replace(/\s*\(.*\)$/, ""));
     select({
       name: district ? (district.labelPrefix ?? "") + name : name || poi!.label,
+      title: name ? `${layerName} ${name}` : layerName,
       kind: district?.label ?? poi!.label,
       geom,
       area: makeArea(geom),
@@ -322,7 +327,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     const { areaFromRing, makeArea } = await lib();
     const geom = areaFromRing(ring);
     if (!geom) return;
-    select({ name: "Drawn area", kind: "Drawn on the map", geom, area: makeArea(geom) });
+    select({ name: "Drawn area", title: "Drawn area", kind: "Drawn on the map", geom, area: makeArea(geom) });
   }
 
   // ── the report ────────────────────────────────────────────────────────────
@@ -330,8 +335,9 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   function select(s: Selection) {
     selection = s;
     drawArea();
-    titleEl.textContent = `Data Summary: ${s.name}`;
-    subEl.textContent = `${s.kind} · ${formatArea(s.area.area)}`;
+    titleEl.textContent = `Data Summary: ${s.title}`;
+    // The title already names the layer; a drawn area says so here
+    subEl.textContent = s.skipLayer ? formatArea(s.area.area) : `${s.kind} · ${formatArea(s.area.area)}`;
     panel.hidden = false;
     void compute();
   }
@@ -353,10 +359,12 @@ export function mountReport(deps: ReportDeps): ReportHandle {
       groups = [];
       body.replaceChildren(note("Turn on layers in the menu to list what's in this area. The report follows the layers that are on."));
       csvBtn.disabled = true;
+      pdfBtn.disabled = true;
       return;
     }
     body.replaceChildren(note("Working…"));
     csvBtn.disabled = true;
+    pdfBtn.disabled = true;
     const { buildReport } = await lib();
     const result = await buildReport({
       area: selection.area,
@@ -374,6 +382,8 @@ export function mountReport(deps: ReportDeps): ReportHandle {
   function render() {
     body.replaceChildren();
     csvBtn.disabled = !groups.some((g) => g.rows.length);
+    // A PDF of all-zero counts still says something about the area
+    pdfBtn.disabled = groups.length === 0;
     for (const g of groups) {
       const det = document.createElement("details");
       det.className = "rp-group";
@@ -432,10 +442,11 @@ export function mountReport(deps: ReportDeps): ReportHandle {
       if (!g.totals) {
         const t = document.createElement("div");
         t.className = "rp-row-title";
-        t.textContent = r.cells[0]?.[1] ?? "(unnamed)";
+        t.textContent = r.cells[0]?.[1] || "(unnamed)";
         li.appendChild(t);
       }
       for (const [l, v] of g.totals ? r.cells : r.cells.slice(1)) {
+        if (!v) continue;
         const d = document.createElement("div");
         d.className = "rp-row-field";
         const b = document.createElement("span");
@@ -486,6 +497,74 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // ── PDF ───────────────────────────────────────────────────────────────────
+
+  async function downloadPdf() {
+    if (!selection || !groups.length) return;
+    const s = selection;
+    pdfBtn.disabled = true;
+    pdfBtn.textContent = "Making PDF…";
+    try {
+      const [{ buildPdf }, mapImage] = await Promise.all([import("./pdf.ts"), snapshotArea(s)]);
+      const blob = buildPdf({
+        title: titleEl.textContent ?? s.name,
+        subtitle: subEl.textContent ?? "",
+        map: mapImage ?? undefined,
+        groups,
+        link: window.location.href,
+      });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `ome-map-report-${slug(s.name)}-${today()}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) {
+      console.error("[report] PDF failed:", err);
+      alert("Sorry, the PDF couldn't be made. The CSV download still works.");
+    } finally {
+      pdfBtn.textContent = "Download PDF";
+      pdfBtn.disabled = !groups.length;
+    }
+  }
+
+  /**
+   * A picture of the map framing the area: move there, wait for the map to
+   * finish drawing, copy the canvas, then go back to where the view was.
+   */
+  async function snapshotArea(s: Selection): Promise<{ dataUrl: string; width: number; height: number } | null> {
+    const view = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+    const b = bboxOfGeom(s.geom);
+    // Fade everything outside the area for the picture, so the area stands out
+    const MASK = "report-snapshot-mask";
+    const holes = (s.geom.type === "Polygon" ? [s.geom.coordinates] : s.geom.coordinates).map((p) => p[0]);
+    map.addSource(MASK, {
+      type: "geojson",
+      data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ...holes] } },
+    });
+    map.addLayer({ id: MASK, type: "fill", source: MASK, paint: { "fill-color": "#ffffff", "fill-opacity": 0.6 } }, "report-area-fill");
+    try {
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 40, maxZoom: 17, animate: false });
+      await new Promise<void>((resolve) => {
+        const t = window.setTimeout(resolve, 8000); // don't wait forever on a slow tile
+        map.once("idle", () => { window.clearTimeout(t); resolve(); });
+      });
+      // The canvas is only readable during a frame, so copy it in the next render
+      const canvas = map.getCanvas();
+      const dataUrl = await new Promise<string>((resolve) => {
+        map.once("render", () => resolve(canvas.toDataURL("image/jpeg", 0.88)));
+        map.triggerRepaint();
+      });
+      return { dataUrl, width: canvas.width, height: canvas.height };
+    } catch (err) {
+      console.warn("[report] map picture failed:", err);
+      return null;
+    } finally {
+      if (map.getLayer(MASK)) map.removeLayer(MASK);
+      if (map.getSource(MASK)) map.removeSource(MASK);
+      map.jumpTo(view);
+    }
+  }
+
   function fit(b: BBox) {
     const pad = Math.min(80, window.innerWidth / 8);
     map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 17 });
@@ -513,6 +592,11 @@ function button(svg: string, title: string): HTMLButtonElement {
   b.setAttribute("aria-pressed", "false");
   b.innerHTML = svg;
   return b;
+}
+
+/** "Parks" → "Park", "BIDs" → "BID"; "NYCHA" and "Health Center District" stay */
+function singular(label: string): string {
+  return /[^s]s$/.test(label) ? label.slice(0, -1) : label;
 }
 
 function textButton(text: string, onClick: () => void): HTMLButtonElement {
