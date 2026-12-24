@@ -28,6 +28,7 @@ export type POIId =
   | "canvass-talk-to-tenants"
   | "canvass-tax-the-rich"
   | "nhac-sites"
+  | "community-orgs"
   | "dycd-sites"
   | "sbs-sites"
   | "cbo-sites"
@@ -640,6 +641,27 @@ export const POIS: POIDef[] = [
     ],
     attribution: { name: "NYC Mayor's Office of Mass Engagement", href: "https://www.nyc.gov/content/organize" },
   })),
+  {
+    id: "community-orgs",
+    label: "Community Based Organizations",
+    group: "sites",
+    // City vendors from PASSPort, converted by `npm run data:community-orgs`
+    source: dataUrl("community-orgs.geojson"),
+    geomType: "point",
+    color: "#222222",
+    icon: "icons/cbo.png",
+    // ~6,200 sites: small when zoomed out, like the other dense icon layers
+    iconSize: SMALL_START_ICON_SIZE,
+    popupFields: [
+      { key: "name", label: "Organization" },
+      { key: "dba", label: "Doing Business As" },
+      { key: "address", label: "Address" },
+      { key: "structure", label: "Corporate Structure" },
+      { key: "contracts", label: "Contracts in Queue" },
+      { key: "contract_value", label: "Total Contract Value" },
+    ],
+    attribution: { name: "NYC Mayor's Office of Contract Services (PASSPort)", href: "https://passport.cityofnewyork.us/" },
+  },
   {
     id: "dycd-sites",
     label: "DYCD Program Sites",
