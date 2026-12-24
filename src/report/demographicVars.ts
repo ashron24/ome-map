@@ -33,7 +33,12 @@ const r = (label: string, v: string | string[], indent = 0): StatRow =>
   ({ label, vars: Array.isArray(v) ? v : [v], indent });
 
 /** Detailed Hispanic and Asian groups with fewer people in the area are left out */
-const SUBGROUP_MIN = 100;
+const SUBGROUP_MIN = 1000;
+
+/** B01001 (sex by age) cells, men and women: ages are cells 3–6 (under 18) and 20–25 (65 and over) for men, 24 later for women */
+const ageCells = (from: number, to: number) =>
+  [0, 24].flatMap((offset) =>
+    Array.from({ length: to - from + 1 }, (_, i) => `B01001_${String(from + i + offset).padStart(3, "0")}E`));
 
 export const MEDIAN_INCOME_VAR = "B19013_001E";
 export const TOTAL_POP_VAR = "B01003_001E";
@@ -53,6 +58,15 @@ export const STAT_SECTIONS: StatSection[] = [
       r("White", "B03002_003E", 1),
       r("Black or African American", "B03002_004E", 1),
       r("Asian", "B03002_006E", 1),
+    ],
+  },
+  {
+    title: "Age",
+    of: ["B01001_001E"],
+    ofLabel: "% of population",
+    rows: [
+      r("Under 18", ageCells(3, 6)),
+      r("65 and over", ageCells(20, 25)),
     ],
   },
   {

@@ -143,6 +143,43 @@ export function overlapArea(g: AreaGeom, a: Area): number | null {
   }
 }
 
+/**
+ * The part of a polygon inside the area, as an area of its own; null when
+ * they don't overlap or the clipping library fails on the shapes.
+ */
+export function intersection(g: AreaGeom, a: Area): Area | null {
+  try {
+    const out = polygonClipping.intersection(
+      polygonsOf(g) as unknown as PcMultiPolygon,
+      a.polys as unknown as PcMultiPolygon,
+    ) as unknown as Pt[][][];
+    if (!out.length) return null;
+    return makeArea({ type: "MultiPolygon", coordinates: out });
+  } catch (err) {
+    console.warn("[report] polygon intersection failed:", err);
+    return null;
+  }
+}
+
+/**
+ * Share (0–1) of a small area that lies in a polygon. When all of the small
+ * area's corners are inside, or none are, that's taken as all or nothing,
+ * which spares clipping the many pieces that sit wholly on one side.
+ */
+export function shareInside(piece: Area, g: AreaGeom, gBox: BBox): number {
+  if (!bboxesTouch(piece.bbox, gBox) || piece.area <= 0) return 0;
+  const polys = polygonsOf(g);
+  let inside = 0;
+  let total = 0;
+  for (const p of piece.polys) for (const pt of p[0]) {
+    total++;
+    if (inBBox(gBox, pt) && inPolys(pt, polys)) inside++;
+  }
+  if (inside === total) return 1;
+  if (inside === 0) return 0;
+  return Math.min(1, (overlapArea(g, piece) ?? 0) / piece.area);
+}
+
 /** A drawn ring as a valid area: self-crossings are untangled into parts */
 export function areaFromRing(ring: Pt[]): AreaGeom | null {
   const closed = [...ring, ring[0]];

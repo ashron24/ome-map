@@ -6,7 +6,7 @@
  */
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
-import type { Demographics, ReportGroup } from "./compute.ts";
+import type { Demographics, OverlapBox, ReportGroup } from "./compute.ts";
 
 export type PdfInput = {
   title: string;
@@ -179,7 +179,8 @@ export function buildPdf(input: PdfInput): Blob {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    doc.text(`OME MAP • ${shorten(pdfText(input.title), 60)} • ${generated} • Page ${i} of ${pages}`, PAGE_MARGIN, pageH - PAGE_MARGIN + 16);
+    const footer = ["OME MAP", shorten(pdfText(input.title), 60), generated, `Page ${i} of ${pages}`].join("     •     ");
+    doc.text(footer, pageW / 2, pageH - PAGE_MARGIN + 16, { align: "center" });
   }
   return doc.output("blob");
 }
@@ -222,7 +223,7 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
         styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
         columnStyles: { 1: { halign: "right", cellWidth: 58 }, 2: { halign: "right", cellWidth: 40 } },
         didParseCell: (c) => {
-          if (c.section === "head" && c.column.index > 0) c.cell.styles.halign = "right";
+          if (c.section === "head" && c.column.index > 0) c.cell.styles.halign = "center";
           if (c.section !== "body" || c.column.index !== 0) return;
           const indent = s.rows[c.row.index].indent;
           if (indent) c.cell.styles.cellPadding = { top: 2, bottom: 2, left: 4 + 10 * indent, right: 4 };
@@ -239,7 +240,65 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(...MUTED);
-  doc.text(doc.splitTextToSize(basis, pageW - 2 * PAGE_MARGIN) as string[], PAGE_MARGIN, bottom + 6);
+  const basisLines = doc.splitTextToSize(basis, pageW - 2 * PAGE_MARGIN) as string[];
+  doc.text(basisLines, PAGE_MARGIN, bottom + 6);
+
+  if (d.overlap.length) districtOverlap(doc, d.overlap, bottom + 6 + 9 * basisLines.length + 14);
+}
+
+/**
+ * District Overlap, below the demographics: a small table per district type
+ * (Assembly, Council, Senate and Congress in one row, the rest in the next),
+ * each district with its share of the area's population. On the next page
+ * if it doesn't fit.
+ */
+function districtOverlap(doc: jsPDF, boxes: OverlapBox[], y: number): void {
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const gap = 8;
+  const rowH = 11;
+  const elected = boxes.filter((b) => ["Assembly", "Council", "Senate", "Congress"].includes(b.title));
+  const others = boxes.filter((b) => !elected.includes(b));
+  const height = (row: OverlapBox[]) => (row.length ? 14 + rowH * Math.max(...row.map((b) => b.rows.length)) + 12 : 0);
+  const needed = 30 + height(elected) + height(others);
+  if (y + needed > pageH - PAGE_MARGIN - 14) {
+    doc.addPage();
+    y = PAGE_MARGIN + 6;
+  }
+
+  y = heading(doc, "District Overlap", y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...MUTED);
+  doc.text("District share of the area's total population", PAGE_MARGIN, y + 2);
+  y += 16;
+
+  const drawRow = (row: OverlapBox[], boxW: number) => {
+    if (!row.length) return;
+    let bottom = y;
+    row.forEach((b, i) => {
+      const left = PAGE_MARGIN + i * (boxW + gap);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(...INK);
+      doc.text(b.title, left, y);
+      autoTable(doc, {
+        startY: y + 4,
+        margin: { left, right: pageW - left - boxW, bottom: PAGE_MARGIN + 14 },
+        tableWidth: boxW,
+        body: b.rows.map((r) => [pdfText(r.label), r.pct]),
+        ...tableStyle(),
+        styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
+        alternateRowStyles: { fillColor: [249, 250, 251] },
+        columnStyles: { 1: { halign: "right", cellWidth: 28 } },
+      });
+      bottom = Math.max(bottom, finalY(doc));
+    });
+    y = bottom + 14;
+  };
+  const width = pageW - 2 * PAGE_MARGIN;
+  drawRow(elected, (width - 3 * gap) / 4);
+  drawRow(others, Math.min(110, (width - 3 * gap) / 4));
 }
 
 /** Layers that share a page, under this heading: the canvass campaigns, and the code enforcement heatmaps */

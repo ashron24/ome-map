@@ -11,9 +11,9 @@ import type { POIDef } from "../map/pois.ts";
 import { HEATMAPS } from "../map/heatmaps.ts";
 import type { HeatmapDef } from "../map/heatmaps.ts";
 import { dataUrl } from "../util/url.ts";
-import { MEDIAN_INCOME_VAR, STAT_SECTIONS } from "./demographicVars.ts";
+import { MEDIAN_INCOME_VAR, STAT_SECTIONS, TOTAL_POP_VAR } from "./demographicVars.ts";
 import {
-  bboxOf, bboxesTouch, geomArea, lineInArea, overlapArea, pointInArea,
+  bboxOf, bboxesTouch, geomArea, intersection, lineInArea, overlapArea, pointInArea, shareInside,
 } from "./geometry.ts";
 import type { Area, AreaGeom, BBox, Pt } from "./geometry.ts";
 
@@ -301,7 +301,27 @@ export type Demographics = {
   /** Tracts that overlap the area */
   tracts: number;
   sections: DemoSection[];
+  /** Overlapping districts by type, with their share of the area's population */
+  overlap: OverlapBox[];
 };
+
+export type OverlapBox = { title: string; rows: { label: string; pct: string }[] };
+
+/** District types for District Overlap, in page order; the first four have elected officials */
+const OVERLAP_TYPES: { id: string; title: string }[] = [
+  { id: "sa", title: "Assembly" },
+  { id: "cc", title: "Council" },
+  { id: "ss", title: "Senate" },
+  { id: "nycongress", title: "Congress" },
+  { id: "cd", title: "Community Board" },
+  { id: "pp", title: "Police Precinct" },
+  { id: "sd", title: "School District" },
+];
+// Districts with less of the area's population are left out
+const OVERLAP_MIN_SHARE = 0.005;
+
+type Officials = Record<string, Record<string, { name?: string }>>;
+let officialsPromise: Promise<Officials> | undefined;
 
 type TractStats = { acs_year: number; vars: string[]; tracts: Record<string, (number | null)[]> };
 
@@ -329,16 +349,20 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
 
   const sums = new Map<string, number>();
   const incomes: { income: number; own: number }[] = [];
+  // Each tract's part inside the area, with the people in it
+  const pieces: { piece: Area; pop: number }[] = [];
+  const popCol = col.get(TOTAL_POP_VAR) ?? -1;
   let count = 0;
   for (const f of tracts.features) {
     if (!isPolygon(f.geometry) || !bboxesTouch(featureBBox(f), area.bbox)) continue;
     const values = stats.tracts[String(f.properties?.["geoid"] ?? "")];
     if (!values) continue;
-    const overlap = overlapArea(f.geometry, area);
-    if (!overlap) continue;
-    const own = Math.min(1, overlap / geomArea(f.geometry));
+    const piece = intersection(f.geometry, area);
+    if (!piece) continue;
+    const own = Math.min(1, piece.area / geomArea(f.geometry));
     if (own < 0.001) continue;
     count++;
+    pieces.push({ piece, pop: (values[popCol] ?? 0) * own });
     for (const [v, i] of col) sums.set(v, (sums.get(v) ?? 0) + (values[i] ?? 0) * own);
     const income = values[col.get(MEDIAN_INCOME_VAR) ?? -1];
     if (income != null) incomes.push({ income, own });
@@ -377,7 +401,46 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
     }],
   });
 
-  return { acsYear: stats.acs_year, tracts: count, sections };
+  return { acsYear: stats.acs_year, tracts: count, sections, overlap: await districtOverlap(area, pieces) };
+}
+
+/**
+ * For each district type, the districts the area's people live in: each
+ * tract piece's people are split among districts by the share of the piece
+ * inside each one.
+ */
+async function districtOverlap(area: Area, pieces: { piece: Area; pop: number }[]): Promise<OverlapBox[]> {
+  const total = pieces.reduce((t, p) => t + p.pop, 0);
+  if (total <= 0) return [];
+  officialsPromise ??= fetch(dataUrl("data/district-officials.json"))
+    .then((r) => (r.ok ? (r.json() as Promise<Officials>) : {}))
+    .catch(() => ({}));
+  const officials = await officialsPromise;
+  const boxes = await Promise.all(OVERLAP_TYPES.map(async ({ id, title }): Promise<OverlapBox | null> => {
+    const def = DISTRICTS.find((d) => d.id === id);
+    if (!def) return null;
+    const fc = await loadGeoJSON(def.source).catch(() => null);
+    if (!fc) return null;
+    const found: { name: string; share: number }[] = [];
+    for (const f of fc.features) {
+      if (!isPolygon(f.geometry)) continue;
+      const box = featureBBox(f);
+      if (!bboxesTouch(box, area.bbox)) continue;
+      let pop = 0;
+      for (const p of pieces) if (p.pop > 0) pop += p.pop * shareInside(p.piece, f.geometry, box);
+      if (pop / total >= OVERLAP_MIN_SHARE) found.push({ name: String(f.properties?.["nameCol"] ?? ""), share: pop / total });
+    }
+    if (!found.length) return null;
+    found.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+    return {
+      title,
+      rows: found.map(({ name, share }) => {
+        const who = officials[id]?.[name]?.name;
+        return { label: who ? `${name}  ${who}` : name, pct: share >= 0.995 ? "100%" : `${Math.max(1, Math.round(share * 100))}%` };
+      }),
+    };
+  }));
+  return boxes.filter((b): b is OverlapBox => b !== null);
 }
 
 function percent(x: number): string {
