@@ -409,7 +409,9 @@ export async function buildDemographics(area: Area): Promise<Demographics | null
   const mostly = incomes.filter((t) => t.own >= INCOME_MIN_OWN_SHARE);
   const used = mostly.length ? mostly : [...incomes].sort((a, b) => b.own - a.own).slice(0, 1);
   const income = median(used.map((t) => t.income));
-  const at = sections.findIndex((s) => s.title === "Housing");
+  // Above the poverty row (or housing, with no poverty data)
+  let at = sections.findIndex((s) => s.title === "Poverty");
+  if (at < 0) at = sections.findIndex((s) => s.title === "Housing");
   sections.splice(at < 0 ? sections.length : at, 0, {
     title: "Income",
     column: 0,

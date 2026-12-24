@@ -206,11 +206,19 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   top += 10 * lines.length + 4;
 
   let bottom = top;
+  let rowH = 0;
   for (const column of [0, 1] as const) {
     const left = PAGE_MARGIN + column * (colW + gap);
     let y = top;
     // A table with its own header stays when every row was too small, saying so
-    d.sections.filter((s) => s.column === column && (s.rows.length || s.head)).forEach((s, i) => {
+    let tables = d.sections.filter((s) => s.column === column && (s.rows.length || s.head));
+    // The right column's tables share the rows that fit beside the left column
+    if (column === 1 && rowH > 0) {
+      const budget = Math.floor((bottom - top - tables.length * (rowH + 6)) / rowH + 0.25);
+      const counts = shareRows(tables.map((s) => s.rows.length), budget);
+      tables = tables.map((s, i) => ({ ...s, rows: s.rows.slice(0, counts[i]) }));
+    }
+    tables.forEach((s, i) => {
       const empty = !s.rows.length;
       autoTable(doc, {
         startY: y,
@@ -224,6 +232,9 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
         ...tableStyle(),
         styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
         columnStyles: { 1: { halign: "right", cellWidth: 58 }, 2: { halign: "right", cellWidth: 40 } },
+        didDrawCell: (c) => {
+          if (column === 0 && c.section === "body" && c.column.index === 0 && !rowH) rowH = c.row.height;
+        },
         didParseCell: (c) => {
           if (c.section === "head" && c.column.index > 0) c.cell.styles.halign = "center";
           if (c.section !== "body" || c.column.index !== 0) return;
@@ -246,6 +257,27 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   doc.text(basisLines, PAGE_MARGIN, bottom + 6);
 
   if (d.overlap) districtOverlap(doc, d.overlap, bottom + 6 + 9 * basisLines.length + 26);
+}
+
+/**
+ * Rows for each table out of `budget`, taken in turn so each table gets its
+ * share; every table keeps at least one row (or its "None" line).
+ */
+function shareRows(available: number[], budget: number): number[] {
+  const counts = available.map(() => 1);
+  let left = budget - counts.length;
+  while (left > 0) {
+    let gave = false;
+    for (let i = 0; i < counts.length && left > 0; i++) {
+      if (counts[i] < available[i]) {
+        counts[i]++;
+        left--;
+        gave = true;
+      }
+    }
+    if (!gave) break;
+  }
+  return counts.map((c, i) => Math.min(c, Math.max(available[i], 1)));
 }
 
 /**
@@ -281,32 +313,34 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void 
   );
   y += 16;
 
-  const drawRow = (row: OverlapBox[], boxW: number) => {
+  // `centered`: names alone (no official beside them) sit centered in their column
+  const drawRow = (row: OverlapBox[], boxW: number, centered = false) => {
     if (!row.length) return;
     let bottom = y;
     row.forEach((b, i) => {
       const left = PAGE_MARGIN + i * (boxW + gap);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      doc.setTextColor(...INK);
-      doc.text(b.title, left + boxW / 2, y, { align: "center" });
       autoTable(doc, {
-        startY: y + 4,
+        // The title as a grey header row, like the demographics tables'
+        startY: y - 8,
         margin: { left, right: pageW - left - boxW, bottom: PAGE_MARGIN + 14 },
         tableWidth: boxW,
+        head: [[{ content: pdfText(b.title), colSpan: 2, styles: { halign: "center" } }]],
         body: b.rows.map((r) => [pdfText(r.label), r.pct]),
         ...tableStyle(),
         styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
         alternateRowStyles: { fillColor: [249, 250, 251] },
-        columnStyles: { 1: { halign: "right", cellWidth: 28 } },
+        columnStyles: { ...(centered ? { 0: { halign: "center" as const } } : {}), 1: { halign: "right", cellWidth: 28 } },
       });
       bottom = Math.max(bottom, finalY(doc));
     });
     y = bottom + 14;
   };
   const width = pageW - 2 * PAGE_MARGIN;
-  drawRow(elected, (width - 3 * gap) / 4);
-  drawRow(others, Math.min(110, (width - 3 * gap) / 4));
+  // Same widths in both rows, so Community Board, Police Precinct and School
+  // District line up under Assembly, Council and Senate
+  const boxW = (width - 3 * gap) / 4;
+  drawRow(elected, boxW);
+  drawRow(others, boxW, true);
 }
 
 /** Layers that share a page, under this heading: the canvass campaigns, and the code enforcement heatmaps */

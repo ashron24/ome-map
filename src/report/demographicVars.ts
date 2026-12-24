@@ -54,6 +54,7 @@ export const TOTAL_POP_VAR = "B01003_001E";
 export const STAT_SECTIONS: StatSection[] = [
   {
     title: "Population",
+    head: "Population, Socio-Economic, & Housing",
     rows: [r("Total population", TOTAL_POP_VAR)],
   },
   {
@@ -73,8 +74,8 @@ export const STAT_SECTIONS: StatSection[] = [
     of: ["B01001_001E"],
     ofLabel: "% of population",
     rows: [
-      r("Under 18", ageCells(3, 6)),
-      r("65 and over", ageCells(20, 25)),
+      r("Under Age 18", ageCells(3, 6)),
+      r("Age 65 and Over", ageCells(20, 25)),
     ],
   },
   {
@@ -86,13 +87,13 @@ export const STAT_SECTIONS: StatSection[] = [
     basis: "countries of birth (of the foreign-born population)",
     minCount: 1,
     sortDesc: true,
-    top: 7,
+    // How many rows each right-column table shows is set on the page, so the columns end level
     rows: BIRTH_COUNTRIES.map(([v, label]) => r(label, v)),
   },
   {
     title: "Hispanic or Latino by Origin",
     column: 1,
-    head: "Latino Subgroups",
+    head: "Latino Subgroup",
     sortDesc: true,
     of: ["B03001_003E"],
     ofLabel: "% of Hispanic or Latino",
@@ -126,7 +127,7 @@ export const STAT_SECTIONS: StatSection[] = [
     // Numbers are the 2024 release's, which added Afghan under Central Asian.
     title: "Asian by Detailed Group",
     column: 1,
-    head: "Asian Subgroups",
+    head: "Asian Subgroup",
     sortDesc: true,
     of: ["B02015_001E"],
     ofLabel: "% of Asian (alone)",
@@ -182,6 +183,14 @@ export const STAT_SECTIONS: StatSection[] = [
     ofLabel: "% of population 5 and over",
     basis: "limited English proficiency (of people 5 and over)",
     rows: [r("Limited English proficiency", ["B06007_005E", "B06007_008E"])],
+  },
+  {
+    // Median household income is put just above this, in compute.ts
+    title: "Poverty",
+    of: ["B17001_001E"],
+    ofLabel: "% of population",
+    basis: "poverty (of people whose poverty status is determined)",
+    rows: [r("Population below poverty level", "B17001_002E")],
   },
   {
     title: "Housing",
