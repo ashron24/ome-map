@@ -1,14 +1,14 @@
 #!/usr/bin/env tsx
 /**
  * Converts the geocoded city vendor list (PASSPort, one row per vendor) to the
- * Community Based Organizations layer.
+ * Community Based Orgs layer.
  * Usage: npm run data:community-orgs -- /path/to/cbos_gcd.csv
  * Output: public/community-orgs.geojson (committed — the export isn't
  * available to the deploy build)
  *
- * Keeps only nonprofits (Corporate Structure "Nonprofit Corporation") that have
- * coordinates, Filed or Draft: businesses, sole proprietors (often a person at a
- * home address) and vendors with no structure listed are left out. Only the name, DBA,
+ * Keeps nonprofits (Corporate Structure "Nonprofit Corporation") and vendors
+ * with no structure listed that have coordinates, Filed or Draft: businesses
+ * and sole proprietors (often a person at a home address) are left out. Only the name, DBA,
  * address, corporate structure, contracts in queue and total contract value go
  * on the map: EINs, PASSPort/FMS ids, geocoder fields and district codes are
  * dropped.
@@ -43,7 +43,8 @@ function main() {
   let outside = 0;
   const features = [];
   for (const r of rows) {
-    if (clean(r["Corporate Structure"]) !== "Nonprofit Corporation") {
+    const structure = clean(r["Corporate Structure"]);
+    if (structure && structure !== "Nonprofit Corporation") {
       notNonprofit++;
       continue;
     }
@@ -82,7 +83,7 @@ function main() {
   writeFileSync(TARGET, text);
   console.log(
     `  OK: ${features.length} organizations of ${rows.length} ` +
-    `(${notNonprofit} not nonprofits, ${noCoords} nonprofits without coordinates, ${outside} outside NYC), ${(text.length / 1024).toFixed(1)} KiB`,
+    `(${notNonprofit} businesses or sole proprietors, ${noCoords} others without coordinates, ${outside} outside NYC), ${(text.length / 1024).toFixed(1)} KiB`,
   );
 }
 

@@ -643,7 +643,7 @@ export const POIS: POIDef[] = [
   })),
   {
     id: "community-orgs",
-    label: "Community Based Organizations",
+    label: "Community Based Orgs",
     group: "sites",
     // City vendors from PASSPort, converted by `npm run data:community-orgs`
     source: dataUrl("community-orgs.geojson"),
