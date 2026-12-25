@@ -325,7 +325,7 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, acsYear: number, 
   const source = overlap.basis === "blocks"
     ? `${overlap.year ?? 2020} Census (Census Blocks)`
     : `American Community Survey ${acsYear - 4}–${acsYear} 5-year estimates (Census Tracts)`;
-  const note = `Overlapping districts' share of the area's total population of ${people} people. Source: U.S. Census Bureau, ${source}`;
+  const note = `Overlapping districts' share of the selected area's total population of ${people} people. Source: U.S. Census Bureau, ${source}`;
   const noteLines = doc.splitTextToSize(note, pageW - 2 * PAGE_MARGIN) as string[];
   doc.text(noteLines, PAGE_MARGIN, y + 2);
   y += 10 * (noteLines.length - 1);
