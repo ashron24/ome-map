@@ -315,6 +315,8 @@ export type DistrictOverlap = {
   basis: "blocks" | "tracts";
   /** The census year of the block counts */
   year?: number;
+  /** The area's people the shares are of, from the same source */
+  total: number;
   boxes: OverlapBox[];
 };
 
@@ -439,6 +441,7 @@ type BlockDistricts = {
 let blocksPromise: Promise<BlockDistricts | null> | undefined;
 
 type Shares = Map<string, Map<string, number>>;
+type PopShares = { total: number; shares: Shares };
 
 /**
  * For each district type, the districts the area's people live in, with
@@ -455,29 +458,30 @@ async function districtOverlap(area: Area, pieces: { piece: Area; pop: number }[
     .catch(() => null);
   const [officials, blocks] = await Promise.all([officialsPromise, blocksPromise]);
 
-  let shares = blocks ? sharesFromBlocks(area, blocks) : null;
-  const basis = shares ? "blocks" : "tracts";
-  shares ??= await sharesFromTracts(area, pieces);
-  if (!shares) return null;
+  let found = blocks ? sharesFromBlocks(area, blocks) : null;
+  const basis = found ? "blocks" : "tracts";
+  found ??= await sharesFromTracts(area, pieces);
+  if (!found) return null;
+  const { total, shares } = found;
 
   const boxes: OverlapBox[] = [];
   for (const { id, title } of OVERLAP_TYPES) {
-    const found = [...(shares.get(id) ?? [])]
+    const districts = [...(shares.get(id) ?? [])]
       .filter(([, share]) => share >= OVERLAP_MIN_SHARE)
       .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
-    if (!found.length) continue;
+    if (!districts.length) continue;
     boxes.push({
       title,
-      rows: found.map(([name, share]) => {
+      rows: districts.map(([name, share]) => {
         const who = officials[id]?.[name]?.name;
         return { label: who ? `${name}  ${who}` : name, pct: share >= 0.995 ? "100%" : `${Math.max(1, Math.round(share * 100))}%` };
       }),
     });
   }
-  return boxes.length ? { basis, year: blocks?.year, boxes } : null;
+  return boxes.length ? { basis, year: blocks?.year, total: Math.round(total), boxes } : null;
 }
 
-function sharesFromBlocks(area: Area, b: BlockDistricts): Shares | null {
+function sharesFromBlocks(area: Area, b: BlockDistricts): PopShares | null {
   const counts = new Map<string, Map<number, number>>(b.types.map((t) => [t, new Map()]));
   let total = 0;
   for (let i = 0; i < b.pop.length; i++) {
@@ -496,10 +500,10 @@ function sharesFromBlocks(area: Area, b: BlockDistricts): Shares | null {
   for (const [t, m] of counts) {
     shares.set(t, new Map([...m].filter(([k]) => k >= 0).map(([k, n]) => [b.names[t][k], n / total])));
   }
-  return shares;
+  return { total, shares };
 }
 
-async function sharesFromTracts(area: Area, pieces: { piece: Area; pop: number }[]): Promise<Shares | null> {
+async function sharesFromTracts(area: Area, pieces: { piece: Area; pop: number }[]): Promise<PopShares | null> {
   const total = pieces.reduce((t, p) => t + p.pop, 0);
   if (total <= 0) return null;
   const shares: Shares = new Map();
@@ -518,7 +522,7 @@ async function sharesFromTracts(area: Area, pieces: { piece: Area; pop: number }
     }
     shares.set(id, m);
   }));
-  return shares;
+  return { total, shares };
 }
 
 function percent(x: number): string {

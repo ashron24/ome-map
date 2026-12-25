@@ -306,10 +306,11 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
+  const people = overlap.total.toLocaleString("en-US");
   doc.text(
     overlap.basis === "blocks"
-      ? `District share of the area's total population (${overlap.year ?? 2020} Census, Census Blocks)`
-      : "District share of the area's total population (ACS, Census Tracts)",
+      ? `District share of the area's total population of ${people} (${overlap.year ?? 2020} Census, Census Blocks)`
+      : `District share of the area's total population of ${people} (ACS, Census Tracts)`,
     PAGE_MARGIN, y + 2,
   );
   y += 16;
