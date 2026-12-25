@@ -10,7 +10,8 @@ import type { Demographics, DistrictOverlap, OverlapBox, ReportGroup } from "./c
 
 export type PdfInput = {
   title: string;
-  subtitle: string;
+  /** The area's size, with its unit */
+  size: string;
   /** JPEG of the map around the area, with its pixel size */
   map?: { dataUrl: string; width: number; height: number };
   groups: ReportGroup[];
@@ -61,7 +62,20 @@ export function buildPdf(input: PdfInput): Blob {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(...MUTED);
-  doc.text(pdfText(input.subtitle), PAGE_MARGIN, y + 4);
+  const facts: string[] = [];
+  // The neighborhoods people in the area live in, as in the overlap table
+  const hoods = input.demographics?.overlap?.boxes.find((b) => b.title === "Neighborhood")?.rows.map((r) => r.label);
+  if (hoods?.length) facts.push(`Neighborhoods: ${hoods.join(", ")}`);
+  // The ACS total, as at the top of the demographics page
+  const population = input.demographics?.sections.find((s) => s.title === "Population")?.rows[0]?.value;
+  if (population) facts.push(`Total Population: ${population}`);
+  facts.push(`Total Area: ${input.size}`);
+  facts.forEach((fact, i) => {
+    const lines = doc.splitTextToSize(pdfText(fact), width - LOGO_PT - 16) as string[];
+    if (i) y += 13;
+    doc.text(lines, PAGE_MARGIN, y + 4, { lineHeightFactor: 1.2 });
+    y += 12 * (lines.length - 1);
+  });
   y = Math.max(y + 16, headerBottom);
 
   // ── map ──
@@ -74,22 +88,22 @@ export function buildPdf(input: PdfInput): Blob {
     doc.setLineWidth(0.75);
     doc.rect(x, y, w, h);
     y += h + 18;
+  } else {
+    y += 12;
   }
 
   // ── summary of every layer ──
-  y = heading(doc, "Summary", y);
+  y = heading(doc, "Data Summary for Selected Map Layers", y);
   autoTable(doc, {
     startY: y,
     margin: { left: PAGE_MARGIN, right: PAGE_MARGIN, bottom: PAGE_MARGIN + 14 },
-    head: [["Layer", "In this area", "Notes"]],
+    head: [["Map Layer", "Total in Selected Area"]],
     body: input.groups.map((g) => [
       pdfText(g.title),
       g.badge ?? g.rows.length.toLocaleString("en-US"),
-      // Heatmaps' summary just repeats their count
-      pdfText(g.summary && !g.summary.startsWith(g.badge ?? "\u0000") ? g.summary : ""),
     ]),
     ...tableStyle(),
-    columnStyles: { 1: { halign: "right", cellWidth: 90 }, 2: { cellWidth: 170 } },
+    columnStyles: { 1: { halign: "right", cellWidth: 130 } },
     didDrawCell: (d) => {
       // The layer's color, as in the panel
       if (d.section === "body" && d.column.index === 0) {
@@ -99,6 +113,7 @@ export function buildPdf(input: PdfInput): Blob {
       }
     },
     didParseCell: (d) => {
+      if (d.section === "head" && d.column.index === 1) d.cell.styles.halign = "right";
       if (d.section === "body" && d.column.index === 0) d.cell.styles.cellPadding = { top: 4, bottom: 4, left: 14, right: 5 };
     },
   });
@@ -200,7 +215,7 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
   const note =
-    `American Community Survey ${d.acsYear - 4}–${d.acsYear} 5-year estimates (Census Tracts). Source: U.S. Census Bureau`;
+    `Source: U.S. Census Bureau, American Community Survey ${d.acsYear - 4}–${d.acsYear} 5-year estimates (Census Tracts)`;
   const lines = doc.splitTextToSize(note, pageW - 2 * PAGE_MARGIN) as string[];
   doc.text(lines, PAGE_MARGIN, top + 2);
   top += 10 * lines.length + 4;
@@ -256,7 +271,7 @@ function demographicsPage(doc: jsPDF, d: Demographics): void {
   const basisLines = doc.splitTextToSize(basis, pageW - 2 * PAGE_MARGIN) as string[];
   doc.text(basisLines, PAGE_MARGIN, bottom + 6);
 
-  if (d.overlap) districtOverlap(doc, d.overlap, bottom + 6 + 9 * basisLines.length + 26);
+  if (d.overlap) districtOverlap(doc, d.overlap, d.acsYear, bottom + 6 + 9 * basisLines.length + 26);
 }
 
 /**
@@ -287,7 +302,7 @@ function shareRows(available: number[], budget: number): number[] {
  * each district with its share of the area's population. On the next page
  * if it doesn't fit.
  */
-function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void {
+function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, acsYear: number, y: number): void {
   const boxes = overlap.boxes;
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -307,12 +322,13 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, y: number): void 
   doc.setFontSize(8);
   doc.setTextColor(...MUTED);
   const people = overlap.total.toLocaleString("en-US");
-  doc.text(
-    overlap.basis === "blocks"
-      ? `District share of the area's total population of ${people} (${overlap.year ?? 2020} Census, Census Blocks)`
-      : `District share of the area's total population of ${people} (ACS, Census Tracts)`,
-    PAGE_MARGIN, y + 2,
-  );
+  const source = overlap.basis === "blocks"
+    ? `${overlap.year ?? 2020} Census (Census Blocks)`
+    : `American Community Survey ${acsYear - 4}–${acsYear} 5-year estimates (Census Tracts)`;
+  const note = `Overlapping districts' share of the area's total population of ${people} people. Source: U.S. Census Bureau, ${source}`;
+  const noteLines = doc.splitTextToSize(note, pageW - 2 * PAGE_MARGIN) as string[];
+  doc.text(noteLines, PAGE_MARGIN, y + 2);
+  y += 10 * (noteLines.length - 1);
   y += 16;
 
   // `centered`: names alone (no official beside them) sit centered in their column

@@ -62,11 +62,11 @@ export const STAT_SECTIONS: StatSection[] = [
     of: ["B03002_001E"],
     ofLabel: "% of population",
     rows: [
-      r("Hispanic or Latino (any race)", "B03002_012E"),
       r("Not Hispanic or Latino", "B03002_002E"),
       r("White", "B03002_003E", 1),
       r("Black or African American", "B03002_004E", 1),
       r("Asian", "B03002_006E", 1),
+      r("Hispanic or Latino (any race)", "B03002_012E"),
     ],
   },
   {
@@ -181,7 +181,7 @@ export const STAT_SECTIONS: StatSection[] = [
     title: "Language",
     of: ["B06007_001E"],
     ofLabel: "% of population 5 and over",
-    basis: "limited English proficiency (of people 5 and over)",
+    basis: "limited English proficiency (of people age 5 and over)",
     rows: [r("Limited English proficiency", ["B06007_005E", "B06007_008E"])],
   },
   {

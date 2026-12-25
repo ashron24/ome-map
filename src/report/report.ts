@@ -292,7 +292,7 @@ export function mountReport(deps: ReportDeps): ReportHandle {
     const layerName = singular((district?.label ?? poi!.label).replace(/\s*\(.*\)$/, ""));
     select({
       name: district ? (district.labelPrefix ?? "") + name : name || poi!.label,
-      title: name ? `${layerName} ${name}` : layerName,
+      title: areaTitle(district?.id, layerName, name),
       kind: district?.label ?? poi!.label,
       geom,
       area: makeArea(geom),
@@ -513,8 +513,8 @@ export function mountReport(deps: ReportDeps): ReportHandle {
       const blob = buildPdf({
         logo: logo ?? undefined,
         demographics: demo ?? undefined,
-        title: titleEl.textContent ?? s.name,
-        subtitle: subEl.textContent ?? "",
+        title: s.title,
+        size: formatArea(s.area.area),
         map: mapImage ?? undefined,
         groups,
         link: window.location.href,
@@ -615,6 +615,17 @@ function button(svg: string, title: string): HTMLButtonElement {
   b.setAttribute("aria-pressed", "false");
   b.innerHTML = svg;
   return b;
+}
+
+/** The report's title for a picked shape: layer and feature, worded to suit some district types */
+export function areaTitle(districtId: string | undefined, layerName: string, name: string): string {
+  if (!name) return layerName;
+  switch (districtId) {
+    case "bmt": return `OME Borough Manager Turf: ${name}`;
+    case "nta": return name;
+    case "cc": case "sa": case "ss": case "nycongress": return `${layerName} District ${name}`;
+    default: return `${layerName} ${name}`;
+  }
 }
 
 /** "Parks" → "Park", "BIDs" → "BID"; "NYCHA" and "Health Center District" stay */
