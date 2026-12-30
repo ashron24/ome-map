@@ -650,7 +650,7 @@ export const POIS: POIDef[] = [
     geomType: "point",
     color: "#222222",
     icon: "icons/cbo.png",
-    // ~6,200 sites: small when zoomed out, like the other dense icon layers
+    // ~3,500 sites: small when zoomed out, like the other dense icon layers
     iconSize: SMALL_START_ICON_SIZE,
     popupFields: [
       { key: "name", label: "Organization" },

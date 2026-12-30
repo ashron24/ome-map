@@ -6,9 +6,9 @@
  * Output: public/community-orgs.geojson (committed — the export isn't
  * available to the deploy build)
  *
- * Keeps nonprofits (Corporate Structure "Nonprofit Corporation") and vendors
- * with no structure listed that have coordinates, Filed or Draft: businesses
- * and sole proprietors (often a person at a home address) are left out. Only the name, DBA,
+ * Keeps nonprofits (Corporate Structure "Nonprofit Corporation") that have
+ * coordinates, Filed or Draft: businesses, sole proprietors (often a person at
+ * a home address) and vendors with no structure listed are left out. Only the name, DBA,
  * address, corporate structure, contracts in queue and total contract value go
  * on the map: EINs, PASSPort/FMS ids, geocoder fields and district codes are
  * dropped.
@@ -44,7 +44,7 @@ function main() {
   const features = [];
   for (const r of rows) {
     const structure = clean(r["Corporate Structure"]);
-    if (structure && structure !== "Nonprofit Corporation") {
+    if (structure !== "Nonprofit Corporation") {
       notNonprofit++;
       continue;
     }
@@ -83,7 +83,7 @@ function main() {
   writeFileSync(TARGET, text);
   console.log(
     `  OK: ${features.length} organizations of ${rows.length} ` +
-    `(${notNonprofit} businesses or sole proprietors, ${noCoords} others without coordinates, ${outside} outside NYC), ${(text.length / 1024).toFixed(1)} KiB`,
+    `(${notNonprofit} not listed as nonprofit corporations, ${noCoords} others without coordinates, ${outside} outside NYC), ${(text.length / 1024).toFixed(1)} KiB`,
   );
 }
 
