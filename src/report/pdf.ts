@@ -300,19 +300,34 @@ function shareRows(available: number[], budget: number): number[] {
  * type (Assembly, Council, Senate and Congress in one row; Neighborhood,
  * Community Board, Police Precinct and School District in the next),
  * each district with its share of the area's population. On the next page
- * if it doesn't fit.
+ * if it doesn't fit; a row of tables too long for any page runs onto the
+ * next ones, its tables side by side on each.
  */
 function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, acsYear: number, y: number): void {
   const boxes = overlap.boxes;
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const gap = 8;
-  const rowH = 11;
   const elected = boxes.filter((b) => ["Assembly", "Council", "Senate", "Congress"].includes(b.title));
   const others = boxes.filter((b) => !elected.includes(b));
-  const height = (row: OverlapBox[]) => (row.length ? 14 + rowH * Math.max(...row.map((b) => b.rows.length)) + 12 : 0);
-  const needed = 30 + height(elected) + height(others);
-  if (y + needed > pageH - PAGE_MARGIN - 14) {
+  // Same widths in both rows, so the second row's tables line up under the first's
+  const boxW = (pageW - 2 * PAGE_MARGIN - 3 * gap) / 4;
+  const fontSize = 7;
+  const pad = { top: 2, bottom: 2, left: 4, right: 4 };
+  const pctW = 28;
+  const pageBottom = pageH - PAGE_MARGIN - 14;
+  // The height of a row's tallest table, counting names that wrap
+  const height = (row: OverlapBox[]) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(fontSize);
+    const nameW = boxW - pctW - pad.left - pad.right;
+    const lineH = fontSize * doc.getLineHeightFactor();
+    const rowH = (lines: number) => lines * lineH + pad.top + pad.bottom;
+    return Math.max(0, ...row.map((b) => b.rows.reduce(
+      (h, r) => h + rowH((doc.splitTextToSize(pdfText(r.label), nameW) as string[]).length), rowH(1))));
+  };
+  // 20: the heading and note; 6: between the rows
+  if (y + 20 + height(elected) + 6 + height(others) > pageBottom) {
     doc.addPage();
     y = PAGE_MARGIN + 6;
   }
@@ -332,32 +347,49 @@ function districtOverlap(doc: jsPDF, overlap: DistrictOverlap, acsYear: number, 
   y += 16;
 
   // `centered`: names alone (no official beside them) sit centered in their column
-  const drawRow = (row: OverlapBox[], boxW: number, centered = false) => {
+  const drawRow = (row: OverlapBox[], centered = false) => {
     if (!row.length) return;
+    // To a new page if the row would fit whole there, or if there's little room left here
+    const h = height(row);
+    const room = pageBottom - (y - 8);
+    if (h > room && (h <= pageBottom - PAGE_MARGIN || room < 120)) {
+      doc.addPage();
+      y = PAGE_MARGIN + 8;
+    }
+    // Every table starts on this page, whatever pages the one before it ran onto
+    const first = doc.getCurrentPageInfo().pageNumber;
+    let last = first;
     let bottom = y;
     row.forEach((b, i) => {
       const left = PAGE_MARGIN + i * (boxW + gap);
+      doc.setPage(first);
       autoTable(doc, {
         // The title as a grey header row, like the demographics tables'
         startY: y - 8,
-        margin: { left, right: pageW - left - boxW, bottom: PAGE_MARGIN + 14 },
+        margin: { left, right: pageW - left - boxW, top: PAGE_MARGIN, bottom: PAGE_MARGIN + 14 },
         tableWidth: boxW,
         head: [[{ content: pdfText(b.title), colSpan: 2, styles: { halign: "center" } }]],
         body: b.rows.map((r) => [pdfText(r.label), r.pct]),
         ...tableStyle(),
-        styles: { ...tableStyle().styles, fontSize: 7, cellPadding: { top: 2, bottom: 2, left: 4, right: 4 } },
+        styles: { ...tableStyle().styles, fontSize, cellPadding: pad },
+        rowPageBreak: "avoid",
         alternateRowStyles: { fillColor: [249, 250, 251] },
-        columnStyles: { ...(centered ? { 0: { halign: "center" as const } } : {}), 1: { halign: "right", cellWidth: 28 } },
+        columnStyles: { ...(centered ? { 0: { halign: "center" as const } } : {}), 1: { halign: "right", cellWidth: pctW } },
       });
-      bottom = Math.max(bottom, finalY(doc));
+      // Where the row ends: the lowest table on the last page any of them reached
+      const page = doc.getCurrentPageInfo().pageNumber;
+      if (page > last) {
+        last = page;
+        bottom = finalY(doc);
+      } else if (page === last) {
+        bottom = Math.max(bottom, finalY(doc));
+      }
     });
+    doc.setPage(last);
     y = bottom + 14;
   };
-  const width = pageW - 2 * PAGE_MARGIN;
-  // Same widths in both rows, so the second row's tables line up under the first's
-  const boxW = (width - 3 * gap) / 4;
-  drawRow(elected, boxW);
-  drawRow(others, boxW, true);
+  drawRow(elected);
+  drawRow(others, true);
 }
 
 /** Layers that share a page, under this heading: the canvass campaigns, and the code enforcement heatmaps */
